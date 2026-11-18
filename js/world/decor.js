@@ -8,7 +8,7 @@ const SHELL_Y = 0.62; // kabuk merkezi
 
 const pal = (list) => list.map((h) => new THREE.Color(h));
 const GRASS = pal(['#5cb84a', '#8ee06a']);
-const FLOWER = pal(['#e53935', '#fdd835', '#ffffff', '#8e24aa', '#1e88e5']);
+const FLOWER = pal(['#ffab96', '#ffda67', '#fff4d5', '#cc9bcd', '#a1bfdc']);
 const BUSH = pal(['#2e7d32', '#8bc34a']);
 const ROCK = pal(['#9a9489', '#b8b0a0', '#7d7a72', '#c9bfa8', '#a39e92']);
 const SHELL = pal(['#fff3e0', '#ffe0b2', '#f8d7c4', '#e8f6ff', '#ffd6e7', '#fff9c4']);
@@ -77,8 +77,16 @@ function protos() {
   // Çiçek: sap (taç renginin koyu tonu) + taç (beyaz, instanceColor'ı taşır)
   const stem = new THREE.CylinderGeometry(0.018, 0.022, 0.26, 4, 1, true);
   stem.translate(0, 0.13, 0);
-  const crown = new THREE.IcosahedronGeometry(0.075, 0);
-  crown.translate(0, 0.28, 0);
+  const petals = [];
+  for (let i = 0; i < 5; i++) {
+    const angle = i * TAU / 5;
+    const petal = new THREE.IcosahedronGeometry(0.055, 0);
+    petal.scale(1, 0.52, 1);
+    petal.translate(Math.cos(angle) * 0.047, 0.255, Math.sin(angle) * 0.047);
+    petals.push([petal, null]);
+  }
+  const center = new THREE.IcosahedronGeometry(0.036, 0);
+  center.translate(0, 0.28, 0);
   // Çalı: 3 küre (IcosahedronGeometry(1,1) ölçekli)
   const blob = (rad, x, y, z) => {
     const g = new THREE.IcosahedronGeometry(1, 1);
@@ -99,7 +107,7 @@ function protos() {
       cone(0.05, 0.26, 0.07, 0.03, -0.25),
       cone(0.05, 0.3, -0.06, 0.05, 0.22),
     ])),
-    flower: withH(merge([[stem, [0.5, 0.5, 0.5]], [crown, null]])),
+    flower: withH(merge([[stem, [0.18, 0.37, 0.12]], ...petals, [center, [1, 0.68, 0.2]]])),
     bush: withH(merge([
       blob(0.28, 0, 0.26, 0),
       blob(0.2, 0.22, 0.18, 0.08),

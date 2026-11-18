@@ -692,14 +692,14 @@ function sesSatiri(o) {
           o.etiket ? h('span', { class: 'ap-ses-etiket' }, o.etiket) : null,
           o.metin || h('em', { class: 'ap-soluk' }, '(boş)')),
         h('div', { class: 'ap-ses-alt' },
-          klipVar ? h('span', { class: 'ap-rozet' }, '🎙️ Sizin sesiniz') : h('span', { class: 'ap-rozet ap-rozet-gri' }, 'Bilgisayar sesi'),
+          klipVar ? h('span', { class: 'ap-rozet' }, '🎙️ Sizin sesiniz') : h('span', { class: 'ap-rozet ap-rozet-gri' }, o.kayitsizEtiket || 'Bilgisayar sesi'),
           o.ipucu ? h('span', { class: 'ap-soluk ap-kucuk' }, o.ipucu) : null)),
       h('div', { class: 'ap-ses-dugmeler' },
         ikonBtn('▶', 'Dinle', (e) => dinle(o.key, o.metin, e.currentTarget)),
         ikonBtn('⏺', 'Kendi sesimle kaydet', () => sesKaydet(o.key, o.metin, () => guncelle(true)), 'ap-kayit-btn' + (destek ? '' : ' ap-pasif')),
         ikonBtn('📁', 'Ses dosyası seç', () => sesDosyasiSec(o.key, () => guncelle(true))),
         klipVar ? ikonBtn('🗑', 'Kendi sesimi sil', async () => {
-          if (!(await onayla('Bu cümle için kaydettiğiniz ses silinsin mi? Oyun yeniden bilgisayar sesiyle okur.', { evet: 'Sil', tehlike: true }))) return;
+          if (!(await onayla('Bu cümle için kaydettiğiniz ses silinsin mi?', { evet: 'Sil', tehlike: true }))) return;
           await store.deleteClip(o.key);
           bildir('Ses silindi');
           guncelle(false);
@@ -786,6 +786,10 @@ async function sesimCiz(s) {
           duzenle: () => npcSatirDuzenle(n, i, m, varsayilan),
         });
       });
+      for (const g of (icerik.gorevler || []).filter(g => g.npc === n.id && g.tur === 'topla')) {
+        const key = 'gorev:' + g.id;
+        satirElleri.push(sesSatiri({ key, metin: g.anlatim, klipVar: klipler.has(key), etiket: 'Görev', kayitsizEtiket: 'Göreve görsel ipucuyla başlanır' }));
+      }
       satirElleri.push(h('div', { class: 'ap-satir' }, btn('+ Cümle ekle', () => npcSatirDuzenle(n, satirlar.length, '', ''))));
       const ad = `${n.ikon || n.emoji || '🙂'} ${n.ad || n.id}${n.rol ? ' · ' + n.rol : ''}`;
       s.append(grup('npc:' + n.id, ad, satirElleri));

@@ -145,17 +145,33 @@ export function buildWorld(scene) {
     collapse(key);
     key.position.set(kx, ky + 0.8, kz); scene.add(key);
     const chest = new THREE.Group();
-    P.mesh(new THREE.BoxGeometry(1.3, 0.8, 0.9), color, 0, 0.4, 0, chest);
+    for (const side of [-1, 1]) {
+      P.mesh(new THREE.BoxGeometry(1.3, 0.8, 0.08), color, 0, 0.4, side * 0.41, chest);
+      P.mesh(new THREE.BoxGeometry(0.08, 0.8, 0.74), color, side * 0.61, 0.4, 0, chest);
+    }
     const lid = new THREE.Group(); lid.position.set(0, 0.8, -0.45); chest.add(lid);
-    P.mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.3, 12, 1, false, 0, Math.PI), color, 0, 0, 0.45, lid).rotation.set(0, 0, Math.PI / 2);
-    P.mesh(new THREE.BoxGeometry(0.25, 0.3, 0.05), '#ffd54f', 0, 0.55, 0.47, chest);
-    // Açık ağız (kapak kapalıyken görünmez) ve açılınca görünen hazine
-    P.mesh(new THREE.PlaneGeometry(1.12, 0.72), '#3e2723', 0, 0.805, 0, chest).rotation.x = -Math.PI / 2;
-    const hazine = new THREE.Group(); hazine.position.y = 0.8; hazine.visible = false; chest.add(hazine);
+    // Kapalı yarım daire kesiti, kapak kalktığında astarı ve iki uç yüzünü korur.
+    const profile = new THREE.Shape();
+    profile.moveTo(-0.45, 0);
+    profile.absarc(0, 0, 0.45, Math.PI, 0, true);
+    profile.closePath();
+    const shell = new THREE.ExtrudeGeometry(profile, { depth: 1.3, bevelEnabled: false, curveSegments: 12 });
+    shell.translate(0, 0, -0.65);
+    shell.rotateY(Math.PI / 2);
+    P.mesh(shell, color, 0, 0, 0.45, lid);
+    P.mesh(new THREE.BoxGeometry(1.21, 0.034, 0.8), '#805337', 0, -0.014, 0.45, lid);
+    P.mesh(new THREE.BoxGeometry(0.23, 0.18, 0.065), '#e9af42', 0, -0.055, 0.9, lid);
+    P.mesh(new THREE.BoxGeometry(1.16, 0.035, 0.76), '#563322', 0, 0.62, 0, chest);
+    const hazine = new THREE.Group(); hazine.position.y = 0.64; hazine.visible = false; chest.add(hazine);
     const altin = toon('#ffc107', { emissive: '#5a3a00' });
-    P.mesh(new THREE.SphereGeometry(0.5, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), altin, 0, 0, 0, hazine).scale.set(1.08, 0.55, 0.68);
-    for (const [gx, gz, gc] of [[-0.3, 0.1, '#e53935'], [0.05, -0.12, '#1e88e5'], [0.32, 0.08, '#43a047']]) {
-      const gem = P.mesh(new THREE.OctahedronGeometry(0.11), toon(gc, { emissive: new THREE.Color(gc).multiplyScalar(0.3) }), gx, 0.26, gz, hazine);
+    const coin = new THREE.CylinderGeometry(0.145, 0.145, 0.047, 14);
+    for (const [x, z, layers] of [[-0.37, -0.13, 4], [-0.08, -0.17, 5], [0.21, -0.13, 3], [-0.22, 0.14, 3], [0.1, 0.13, 4]]) {
+      for (let j = 0; j < layers; j++) {
+        P.mesh(coin, j % 2 ? altin : '#e8a534', x + 0.012 * j, 0.024 + j * 0.049, z, hazine);
+      }
+    }
+    for (const [gx, gz, gy, gc] of [[-0.38, 0.15, 0.16, '#e94566'], [-0.06, -0.17, 0.31, '#3ca7f1'], [0.39, 0.06, 0.13, '#40b491']]) {
+      const gem = P.mesh(new THREE.OctahedronGeometry(0.13), toon(gc, { emissive: new THREE.Color(gc).multiplyScalar(0.3) }), gx, gy, gz, hazine);
       gem.rotation.y = gx * 3;
     }
     for (const s of [-1, 1]) P.mesh(new THREE.BoxGeometry(0.08, 0.82, 0.92), '#5d4037', s * 0.5, 0.41, 0, chest);
@@ -182,7 +198,25 @@ export function buildWorld(scene) {
   }
 
   // =============== MAHALLE (0,0) ===============
-  island(0, 0, 16, '#7ccf5f', 'mahalle');
+  island(0, 0, 16, '#94bb78', 'mahalle');
+  // Başlangıçtan ilk komşuya uzanan, çimlerden arındırılmış taş patika.
+  const paving = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 0.06, 8), toon('#ffffff'), 18);
+  const pathSpots = [];
+  const stone = new THREE.Object3D();
+  for (let i = 0; i < paving.count; i++) {
+    const t = Math.floor(i / 2) / 8;
+    const x = -6.25 * t * t;
+    const z = 7 - 8 * t;
+    if (i % 2 === 0) pathSpots.push({ x, z, r: 1.15 });
+    stone.position.set(x + (i % 2 ? 0.46 : -0.46), GROUND + 0.025, z + (i % 2) * 0.18);
+    stone.rotation.y = Math.sin(i * 4) * 0.32;
+    stone.scale.set(0.44, 1, 0.36 + 0.06 * Math.cos(i));
+    stone.updateMatrix();
+    paving.setMatrixAt(i, stone.matrix);
+    paving.setColorAt(i, new THREE.Color(['#e6c493', '#f5daaa', '#dfb88a'][i % 3]));
+  }
+  paving.receiveShadow = true;
+  scene.add(paving);
   const h = place(P.house(6, 3.5, 5), -7, GROUND, -5); addBox(-10, GROUND, -7.5, -4, GROUND + 4.5, -2.5);
   const h2 = place(P.house(4.5, 3, 4, '#e3f2fd', '#1e88e5'), 7, GROUND, -9, -0.4); addBox(4.7, GROUND, -11, 9.3, GROUND + 4, -7);
   for (const [x, z, s] of [[11, -1, 1], [-12, 5, 1.1], [-13, -5, 0.9], [13, 9, 0.8]]) { place(P.tree(0, 0, 0, s), x, GROUND, z); addCyl(x, z, 0.4 * s, GROUND, GROUND + 2.2 * s); foliage(x, z, s); }
@@ -378,6 +412,7 @@ export function buildWorld(scene) {
       if (Math.hypot(cx - isl.x, cz - isl.z) < isl.r + cr + 2 && cr < 20) avoid.push({ x: cx, z: cz, r: cr + 0.4 });
     }
     for (const slots of Object.values(W.npcSlots)) for (const [nx, nz] of slots) avoid.push({ x: nx, z: nz, r: 1.2 });
+    if (isl.region === 'mahalle') avoid.push(...pathSpots);
     avoid.push({ x: W.spawn.x, z: W.spawn.z, r: 2 });
     decorateIsland(scene, { x: isl.x, z: isl.z, r: isl.r, ground: GROUND, seed: k + 1, avoid, density: strong ? 1 : 0.55 });
   });
@@ -426,7 +461,7 @@ function mergeStatic(scene, dynamic) {
   const duz = m => m.isMeshToonMaterial && !m.transparent && !m.map && !m.vertexColors && m.emissive.getHex() === 0 && m.side === THREE.FrontSide;
   const isDynamic = o => { for (let p = o; p; p = p.parent) if (dynamic.has(p)) return true; return false; };
   scene.traverse(o => {
-    if (!o.isMesh || Array.isArray(o.material) || isDynamic(o)) return;
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || isDynamic(o)) return;
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     if (!g.attributes.normal) g.computeVertexNormals();
     g.applyMatrix4(o.matrixWorld);

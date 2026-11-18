@@ -57,14 +57,19 @@ export function createParticles(scene, max = 500) {
   geometry.setAttribute('color', colAttr);
   geometry.setAttribute('size', sizeAttr);
   geometry.setAttribute('alpha', alphaAttr);
+  const kindAttr = new THREE.BufferAttribute(kind, 1).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('kind', kindAttr);
 
   const material = new THREE.ShaderMaterial({
     vertexShader: `
+      attribute float kind;
       attribute float size;
       attribute float alpha;
+      varying float vKind;
       varying vec3 vColor;
       varying float vAlpha;
       void main() {
+        vKind = kind;
         vColor = color;
         vAlpha = alpha;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
@@ -72,12 +77,21 @@ export function createParticles(scene, max = 500) {
         gl_Position = projectionMatrix * mvPosition;
       }`,
     fragmentShader: `
+      varying float vKind;
       varying vec3 vColor;
       varying float vAlpha;
       void main() {
-        // Yumuşak yuvarlak nokta, doku yok
-        float d = length(gl_PointCoord - vec2(0.5));
-        float soft = 1.0 - smoothstep(0.3, 0.5, d);
+        vec2 uv = gl_PointCoord * 2.0 - 1.0;
+        vec2 a = abs(uv);
+        float d = length(uv);
+        if (vKind == 1.0) { // dört uçlu yıldız
+          d = pow(sqrt(a.x) + sqrt(a.y), 2.0);
+        } else if (vKind == 2.0) { // konfeti şeridi
+          d = max(abs(uv.x + uv.y * 0.35) * 2.4, a.y * 1.15);
+        } else if (vKind == 4.0) { // çift loblu kalp
+          d = length(vec2(uv.x, uv.y - 0.22 + 0.65 * sqrt(a.x))) * 1.18;
+        }
+        float soft = 1.0 - smoothstep(0.72, 1.0, d);
         gl_FragColor = vec4(vColor, vAlpha * soft);
       }`,
     transparent: true,
@@ -135,7 +149,7 @@ export function createParticles(scene, max = 500) {
       alphaArr[i] = 1;
       kind[i] = d.index;
     }
-    if (n > 0) points.visible = true;
+    if (n > 0) { kindAttr.needsUpdate = true; points.visible = true; }
   }
 
   // Hız, yerçekimi, ömür ve alpha/size güncelle

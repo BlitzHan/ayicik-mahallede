@@ -1,4 +1,5 @@
 // Konuşma: ebeveyn kaydı → önceden üretilmiş doğal ses → cihazın tr-TR sentezi.
+import { sfx } from './sfx.js';
 import { store } from './store.js';
 
 let current = null;      // çalan <audio> ya da utterance
@@ -104,7 +105,10 @@ let konusuyor = false;
 export function isSpeaking() { return konusuyor; }
 
 export function stopSpeak() {
+  seq++;
   konusuyor = false;
+  caption('');
+  sfx.setSpeaking(false);
   try { el.pause(); } catch (_) {}
   const b = bekleyen; bekleyen = null;
   if (b) b();
@@ -167,13 +171,21 @@ function tts(text) {
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'tr-TR';
     if (trVoice) u.voice = trVoice;
-    u.rate = 0.92;    // küçük çocuk için biraz yavaş
-    u.pitch = 1.1;
+    u.rate = 0.98;    // küçük çocuk için biraz yavaş
+    u.pitch = 1;
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
+    let timeout;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timeout);
+      if (bekleyen === finish) bekleyen = null;
+      resolve();
+    };
+    bekleyen = finish;
     u.onend = u.onerror = finish;
     // Bazı Android sürümleri onend'i hiç çağırmaz.
-    setTimeout(finish, 1200 + text.length * 90);
+    timeout = setTimeout(finish, 1200 + text.length * 90);
     current = u;
     speechSynthesis.speak(u);
   });
@@ -189,13 +201,14 @@ function caption(text) {
 }
 
 // text: söylenecek metin (çocuğun adı olabilir). alt: adsız sürüm (üretilmiş klip için).
-export async function speak(text, { key, voice, alt } = {}) {
-  const my = ++seq;
+export async function speak(text, { key, voice, alt, recordingOnly = false } = {}) {
   stopSpeak();
+  const my = seq;
+  sfx.setSpeaking(true);
   konusuyor = true;
   caption(text);
   let ok = await playClip(key, my);
-  if (!ok && my === seq) ok = await playGenerated(text, voice, alt, my);
-  if (!ok && my === seq) await tts(text);
-  if (my === seq) { caption(''); konusuyor = false; }
+  if (!recordingOnly && !ok && my === seq) ok = await playGenerated(text, voice, alt, my);
+  if (!recordingOnly && !ok && my === seq) await tts(text);
+  if (my === seq) { caption(''); konusuyor = false; sfx.setSpeaking(false); }
 }

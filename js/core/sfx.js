@@ -4,6 +4,10 @@
 let ctx = null, master = null, sfxBus = null, musicBus = null;
 const vol = { sfx: 0.7, music: 0.25 };
 let unlocked = false;
+let speaking = false;
+function mixMusic() {
+  if (musicBus) musicBus.gain.setTargetAtTime(vol.music * (speaking ? 0.28 : 1), ctx.currentTime, speaking ? 0.07 : 0.32);
+}
 
 function ensure() {
   if (ctx) return ctx;
@@ -67,7 +71,7 @@ function tone(freq, t, dur, { type = 'triangle', gain = 0.3, to = null, attack =
 }
 
 let noiseBuf = null;
-function noise(t, dur, { gain = 0.2, type = 'bandpass', freq = 1000, to = null, q = 1, dest = sfxBus } = {}) {
+function noise(t, dur, { gain = 0.2, type = 'bandpass', freq = 1000, to = null, q = 1, attack = 0.01, dest = sfxBus } = {}) {
   if (!noiseBuf) {
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -79,7 +83,7 @@ function noise(t, dur, { gain = 0.2, type = 'bandpass', freq = 1000, to = null, 
   if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
   const g = ctx.createGain();
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(gain, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   s.connect(f); f.connect(g); g.connect(dest);
   s.start(t); s.stop(t + dur + 0.05);
@@ -250,11 +254,24 @@ export const sfx = {
       prosedurel(name);
     } catch (_) {}
   },
+  ambience(region) {
+    if (!ctx || ctx.state !== 'running' || speaking || track?.name !== region) return;
+    const t = ctx.currentTime + 0.02;
+    const dest = track.bus;
+    if (region === 'sahil') {
+      noise(t, 2.6, { gain: 0.16, type: 'lowpass', freq: 1200, to: 370, attack: 0.85, dest });
+    } else if (region === 'mahalle' || region === 'cami') {
+      const pitch = 1550 + Math.random() * 260;
+      tone(pitch, t, 0.13, { type: 'sine', gain: 0.035, to: pitch * 1.35, attack: 0.035, dest });
+      tone(pitch * 1.24, t + 0.21, 0.15, { type: 'sine', gain: 0.026, to: pitch, attack: 0.035, dest });
+    }
+  },
+  setSpeaking(value) { speaking = value; mixMusic(); },
   setVolume(s, m) {
     if (typeof s === 'number') vol.sfx = Math.max(0, Math.min(1, s));
     if (typeof m === 'number') vol.music = Math.max(0, Math.min(1, m));
     if (sfxBus) sfxBus.gain.value = vol.sfx;
-    if (musicBus) musicBus.gain.value = vol.music;
+    mixMusic();
   },
 };
 

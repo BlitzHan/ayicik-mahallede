@@ -83,50 +83,51 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
 
 /* ---------- Başlık ekranı ---------- */
 #baslik {
-  position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 3vh; background: linear-gradient(#7ec8f0, #d8f1ff 70%, #9be08f 70.2%, #6cc56a);
-  padding: var(--ust) var(--sag) var(--alt) var(--sol);
+  position: fixed; inset: 0; z-index: 30; display: flex; align-items: center;
+  background: #f2dbab url('../ikon/mahalle.webp') center / cover;
+  padding: max(12px,var(--ust)) max(16px,var(--sag)) max(12px,var(--alt)) max(5vw,var(--sol));
 }
-#baslik[hidden] { display: none; }
-.logo {
-  margin: 0; display: flex; align-items: center; gap: 10px; font-size: clamp(34px, 9vh, 72px);
-  color: #fff; text-shadow: 0 4px 0 #c46d1e, 0 8px 16px rgba(0, 0, 0, .25); letter-spacing: 1px;
+#baslik[hidden], #oyna[hidden] { display: none; }
+.kitap-menu {
+  width: min(390px, 47vw); max-height: 100%; overflow-y: auto; touch-action: pan-y;
+  padding: clamp(16px,3vh,36px); text-align: center;
+  border-radius: 36px 30px 38px 28px; border: 2px solid #e6c995;
+  background: #fff6df; box-shadow: 0 5px 0 #cba878, 0 12px 30px #54351426;
 }
-.logo span { font-size: .8em; }
-#profiller { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; margin-bottom: 26px; }
+.logo { margin: 0; color: #824027; font: bold clamp(34px,8vh,72px)/.92 Georgia,serif; letter-spacing: -.055em; }
+.logo span { display: block; color: #225952; }
+#profiller { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; }
+#profiller:not(:empty) { margin: 26px 0 18px; }
 .profil {
-  width: 96px; height: 96px; border-radius: 50%; border: 6px solid #fff; background: #fff center/cover;
-  box-shadow: var(--golge); font-size: 52px; display: grid; place-items: center; position: relative;
-  transition: transform .15s;
+  width: 88px; min-height: 88px; border-radius: 24px; border: 3px solid #dbbf97;
+  background: #fffbef center/cover; font-size: 35px; display: grid; align-content: end;
+  justify-items: center; padding: 3px; color: #553521;
 }
-.profil.secili { transform: scale(1.15); border-color: var(--sari); }
-.profil small {
-  position: absolute; bottom: -28px; left: 50%; transform: translateX(-50%); font-size: 16px;
-  font-weight: 800; color: #4a3311; white-space: nowrap;
-}
-#oyna {
-  width: 120px; height: 120px; border-radius: 50%; border: 0; background: var(--yesil); color: #fff;
-  font-size: 60px; box-shadow: 0 8px 0 #3b9447, 0 14px 28px rgba(0, 0, 0, .25); padding-left: 10px;
-  animation: nabiz 1.4s ease-in-out infinite;
+.profil.secili { outline: 3px solid #25685c; outline-offset: 2px; }
+.profil small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; background: #fff6df; border-radius: 9px; padding: 1px 6px; font-size: 14px; }
+#oyna { min-width: 170px; min-height: 88px; border: 0; border-radius: 30px; background: #226b5c; color: white;
+  font-weight: 800; font-size: 30px; box-shadow: 0 4px 0 #104b40; }
+#oyna span { font-size: .75em; }
+#oyna:active { transform: translateY(3px); }
+@media (orientation:portrait) {
+  #baslik { align-items: end; justify-content: center; background-position: 74% center; }
+  .kitap-menu { width: min(420px,96%); }
 }
 #ayar { position: absolute; }
 #ayar svg { position: absolute; inset: -4px; width: 64px; height: 64px; transform: rotate(-90deg); pointer-events: none; }
 #ayar circle { fill: none; stroke: var(--turuncu); stroke-width: 4; stroke-dasharray: 101; stroke-dashoffset: 101; }
 #ayar.doluyor circle { transition: stroke-dashoffset 2s linear; stroke-dashoffset: 0; }
 
-#ilk-kurulum { position: absolute; inset: 0; background: rgba(0, 0, 0, .35); display: grid; place-items: center; }
+#ilk-kurulum { margin-top: 18px; text-align: left; color: #563b29; }
 #ilk-kurulum[hidden] { display: none; }
-#ilk-kurulum .kart {
-  background: #fff; border-radius: 20px; padding: 20px 24px; width: min(420px, 92vw); box-shadow: var(--golge);
-  font-family: system-ui, sans-serif; color: #333;
-}
+.renk-etiket { margin-top: 12px; font-weight: 600; }
 #ilk-kurulum h2 { margin: 0 0 12px; font-size: 20px; }
 #ilk-kurulum label { display: flex; gap: 10px; align-items: center; font-weight: 600; }
-#ilk-kurulum input { flex: 1; font-size: 18px; padding: 8px 10px; border-radius: 10px; border: 2px solid #ddd; user-select: text; -webkit-user-select: text; }
-.renkler { display: flex; gap: 10px; margin: 14px 0; flex-wrap: wrap; }
+#ilk-kurulum input { flex: 1; min-width: 0; font-size: 18px; padding: 8px 10px; border-radius: 10px; border: 2px solid #ddd; user-select: text; -webkit-user-select: text; }
+.renkler { display: flex; gap: 8px; margin: 8px 0 14px; flex-wrap: wrap; }
 .renkler button { width: 44px; height: 44px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 2px #ccc; }
 .renkler button.secili { box-shadow: 0 0 0 3px #333; }
-#ilk-kaydet { width: 100%; padding: 12px; font-size: 18px; border: 0; border-radius: 12px; background: var(--yesil); color: #fff; font-weight: 700; }
+#ilk-kaydet { width: 100%; padding: 12px; font-size: 18px; border: 0; border-radius: 12px; background: #226b5c; color: #fff; font-weight: 700; }
 #ilk-kurulum .not { font-size: 13px; color: #777; margin: 10px 0 0; }
 
 /* ---------- Diğer ---------- */
@@ -178,6 +179,13 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
   #ziplama { width: 92px; height: 92px; font-size: 40px; }
   #eylem { width: 80px; height: 80px; right: calc(132px + var(--sag)); bottom: calc(56px + var(--alt)); }
   .profil { width: 80px; height: 80px; font-size: 44px; }
-  #oyna { width: 96px; height: 96px; font-size: 48px; }
+  .logo { font-size: 34px; }
+  .logo span { display: inline; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01s !important; } }
+
+#gorev-sayac {
+  position: absolute; top: calc(66px + var(--ust)); left: calc(12px + var(--sol));
+  padding: 5px 12px; border-radius: 16px; background: #fff7e7; color: #48311e;
+  box-shadow: 0 3px 8px #38230d30; font-size: 20px; font-weight: 800;
+}

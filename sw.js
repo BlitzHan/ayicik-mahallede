@@ -1,5 +1,5 @@
 // Çevrimdışı oynamak için: önce ağ, ağ yoksa önbellek. Sürüm değişince eski önbellek silinir.
-const CACHE = 'ayi-v10';
+const CACHE = 'ayi-v12';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'icerik/icerik.json',
   'css/oyun.css', 'css/bulmaca.css', 'css/panel.css',
@@ -8,7 +8,7 @@ const FILES = [
   'js/world/bear.js', 'js/world/props.js', 'js/world/world.js',
   'js/world/sky.js', 'js/world/water.js', 'js/world/decor.js', 'js/world/particles.js',
   'js/puzzles/index.js', 'js/parent/panel.js', 'js/ui/gardrop.js', 'css/gardrop.css',
-  'ikon/ikon-192.png', 'ikon/ikon-512.png',
+  'ikon/mahalle.webp', 'ikon/ikon-192.png', 'ikon/ikon-512.png',
   'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js',
 ];
 

@@ -14,7 +14,6 @@ import { createParticles } from './world/particles.js';
 
 const $ = id => document.getElementById(id);
 const SAYI = ['sıfır', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on'];
-const OVGU = ['Aferin', 'Harikasın', 'Süpersin', 'Çok güzel', 'Bravo'];
 const KOSTUMLER = [
   { altin: 15, ad: 'kep', emoji: '🧢', soz: 'Yeni şapka kazandın!' },
   { altin: 40, ad: 'cicek', emoji: '🌸', soz: 'Çiçekli taç kazandın!' },
@@ -22,13 +21,6 @@ const KOSTUMLER = [
   { altin: 110, ad: 'tac', emoji: '👑', soz: 'Altın taç kazandın!' },
   { altin: 160, ad: 'kask', emoji: '⛑️', soz: 'Yeşil kask kazandın!' },
 ];
-// Bölge girişinde söylenen hedef cümlesi
-const BOLGE_GIRIS = {
-  mahalle: 'Mahalle! Ünlemli arkadaşlarla konuş, onlara yardım et, yıldız topla.',
-  okul: 'Okul bahçesi! Öğretmenle konuş, bulmacaları çöz, arkadaşlarına yardım edip yıldız topla.',
-  cami: 'Cami bahçesi! Dede ile konuş, güvercinlere ve kediye yardım et, yıldız topla.',
-  sahil: 'Sahil! Simitçi ve çaycı ile konuş, vapura bak, yıldız topla.',
-};
 // Toplama görevlerinde eşya adı (icerik'te hedef.ad yoksa emojiden)
 const ESYA_AD = { '🍎': 'elma', '🌷': 'çiçek', '✏️': 'kalem', '⚽': 'top', '🌾': 'buğday', '🐟': 'balık', '🥯': 'simit', '🍵': 'çay bardağı' };
 const esyaAd = g => g?.hedef?.ad || ESYA_AD[g?.hedef?.ikon] || '';
@@ -69,12 +61,14 @@ let npcs = [];                // {def, model, x, z, gorev, state}
 let collectibles = [];        // görev eşyaları
 let carriedKey = null;
 let busy = false;             // bulmaca açık (ayı durur)
-let talkingNpc = null;        // konuşan NPC (ayı yürüyebilir, yeni etkileşim yok)
-let awarding = false;         // ödül konuşması sürüyor
+let talkingNpc = null;
+let npcUtterance = 0;
 let lastProgress = 0;         // son ilerleme anı (yol gösterici ok için)
 let inGame = false;
 let camYaw = 0, camPitch = 0.38, camDist = 7.5, lastManualCam = -10;
 let currentRegion = null;
+let strideDistance = 0;
+let nextAmbience = 0;
 let time = 0;
 const announced = new Map();  // sesli uyarı bekleme süreleri
 
@@ -92,6 +86,7 @@ function renderProfiles() {
   for (const p of list) {
     const b = document.createElement('button');
     b.className = 'profil' + (active?.id === p.id ? ' secili' : '');
+    b.setAttribute('aria-pressed', String(active?.id === p.id));
     b.style.borderColor = active?.id === p.id ? '' : p.renk;
     if (p.foto) b.style.backgroundImage = `url(${p.foto})`; else b.textContent = '🐻';
     b.innerHTML += `<small>${escapeHtml(p.ad)}</small>`;
@@ -106,12 +101,23 @@ function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp
 function setupFirstRun() {
   let renk = RENKLER[0];
   const box = $('ilk-renkler');
-  RENKLER.forEach(c => {
+  const renkAdlari = ['Kırmızı', 'Turuncu', 'Sarı', 'Yeşil', 'Mavi', 'Mor', 'Pembe', 'Kahverengi'];
+  RENKLER.forEach((c, i) => {
     const b = document.createElement('button'); b.style.background = c; if (c === renk) b.classList.add('secili');
-    b.onclick = () => { renk = c; box.querySelectorAll('button').forEach(x => x.classList.toggle('secili', x === b)); };
+    b.type = 'button';
+    b.setAttribute('aria-label', renkAdlari[i]);
+    b.setAttribute('aria-pressed', String(c === renk));
+    b.onclick = () => {
+      renk = c;
+      for (const option of box.children) {
+        option.classList.toggle('secili', option === b);
+        option.setAttribute('aria-pressed', String(option === b));
+      }
+    };
     box.appendChild(b);
   });
-  $('ilk-kaydet').onclick = () => {
+  $('ilk-kurulum').querySelector('form').onsubmit = e => {
+    e.preventDefault();
     const ad = $('ilk-ad').value.trim();
     if (!ad) { $('ilk-ad').focus(); return; }
     const p = store.addProfile({ ad, renk, foto: null });
@@ -177,6 +183,9 @@ async function startGame() {
   camYaw = 0;
   carriedKey = null;
   currentRegion = null;
+  guideKey = '';
+  lastProgress = time;
+  strideDistance = 0;
   input.reset();
   setupNpcs();
   applyProgress();
@@ -187,8 +196,9 @@ async function startGame() {
   import('./puzzles/index.js').catch(() => {});
   try { renderer.compile(scene, camera); } catch (_) {}
   prebuildFriends();
+  const sessionBody = body;
   await speak(`Hoş geldin ${childName()}!`, { key: [`hosgeldin:${prof().id}`, 'hosgeldin'], alt: 'Hoş geldin!' });
-  if (!progress().ogretici) tutorial();
+  if (inGame && body === sessionBody && !progress().ogretici) tutorial();
 }
 
 // İlk oyunda gösterimli anlatım: el animasyonu joystick'i, sonra zıplama düğmesini gösterir.
@@ -196,16 +206,18 @@ async function tutorial() {
   const hand = document.createElement('div');
   hand.className = 'ogretici-el joy'; hand.textContent = '👆';
   document.body.appendChild(hand);
+  const sessionBody = body;
+  const ended = () => !inGame || sessionBody !== body;
   const startPos = { ...body.pos };
   speak('Parmağını burada kaydır. Ayıcık yürüsün!');
-  await waitUntil(() => !inGame || Math.hypot(body.pos.x - startPos.x, body.pos.z - startPos.z) > 3, 20000);
-  if (!inGame) { hand.remove(); return; }
+  await waitUntil(() => ended() || Math.hypot(body.pos.x - startPos.x, body.pos.z - startPos.z) > 3, 20000);
+  if (ended()) { hand.remove(); return; }
   hand.className = 'ogretici-el zipla';
   let jumped = false; const watch = setInterval(() => { if (body?.jumped || !body?.grounded) jumped = true; }, 30);
   speak('Şimdi sarı düğmeye bas. Hop, zıpla!');
-  await waitUntil(() => !inGame || jumped, 20000);
+  await waitUntil(() => ended() || jumped, 20000);
   clearInterval(watch); hand.remove();
-  if (!inGame) return;
+  if (ended()) return;
   sfx.play('yes');
   store.saveProgress({ ogretici: true });
   await speak('Süper! Altınları topla, dostlarınla konuş!');
@@ -216,6 +228,7 @@ function waitUntil(fn, max) {
 
 function backToTitle() {
   inGame = false; busy = false;
+  endNpcSpeech();
   stopSpeak();
   sfx.music('baslik');
   $('baslik').hidden = false; $('hud').hidden = true; $('kontroller').hidden = true;
@@ -254,10 +267,15 @@ async function yildizSoyle(kapiyla) {
 async function yardimSoyle() {
   unlockAll();
   if (!inGame || busy) return;
-  lastProgress = time;
   const t = guideTarget();
-  if (t) await speak(guideInfo(t).text);
-  await yildizSoyle(false);
+  if (!t) { await yildizSoyle(false); return; }
+  // Yardım istendiğinde aynı hedefi hem göster hem seslendir.
+  lastProgress = time - 13;
+  const info = guideInfo(t);
+  guideKey = info.key;
+  guideSpoke = time;
+  updateGuide();
+  await speak(info.text);
 }
 
 // ---------------- Yol gösterici ok ----------------
@@ -306,7 +324,7 @@ function guideInfo(t) {
 let guideKey = '', guideSpoke = -99;
 function updateGuide() {
   if (!guide) guide = makeGuide();
-  const idle = time - lastProgress > 12 && !busy && !talkingNpc && !awarding;
+  const idle = time - lastProgress > 12 && !busy && !talkingNpc;
   const t = idle ? guideTarget() : null;
   const dx = t ? t.x - body.pos.x : 0, dz = t ? t.z - body.pos.z : 0, d = Math.hypot(dx, dz);
   guide.visible = !!t && d > 3.5;
@@ -371,6 +389,10 @@ function loadPhotos() {
 
 // ---------------- NPC'ler ----------------
 function setupNpcs() {
+  for (const item of collectibles) scene.remove(item.sprite);
+  collectibles.length = 0;
+  announced.clear();
+  showTask(null);
   for (const n of npcs) { scene.remove(n.model.group); scene.remove(n.model.shadow); }
   npcs = [];
   for (const r of REGIONS) {
@@ -406,46 +428,59 @@ function npcHasWork(n) {
 }
 function refreshMarkers() {
   for (const n of npcs) {
-    const want = n.active?.done ? '⭐' : npcHasWork(n) ? '❗' : '💬';
+    const want = n.active?.done ? '⭐' : n.active ? n.active.gorev.hedef.ikon : npcHasWork(n) ? '❗' : '💬';
     if (n.marker.userData.e !== want) {
       n.marker.material.map = emojiTexture(want); n.marker.material.needsUpdate = true; n.marker.userData.e = want;
     }
   }
 }
 
+function showTask(n) {
+  const badge = $('gorev-sayac');
+  const active = n?.active;
+  badge.hidden = !active;
+  if (!active) return;
+  badge.textContent = active.done ? `${active.gorev.hedef.ikon} → ${n.def.ad} ⭐` :
+    `${active.gorev.hedef.ikon} ${active.got}/${active.need}`;
+}
+
+function endNpcSpeech() {
+  if (!talkingNpc) return;
+  npcUtterance++;
+  talkingNpc.talking = false;
+  talkingNpc = null;
+  stopSpeak();
+}
+
+function npcSay(n, text, options) {
+  const turn = ++npcUtterance;
+  talkingNpc = n;
+  n.talking = true;
+  speak(text, { voice: npcVoice(n.def.id), ...options }).finally(() => {
+    if (turn === npcUtterance) { n.talking = false; talkingNpc = null; }
+  });
+}
+
 async function talkTo(n) {
-  talkingNpc = n; n.talking = true;   // oyun akmaya devam eder; yalnız yeni etkileşim engellenir
   n.model.group.rotation.y = Math.atan2(body.pos.x - n.x, body.pos.z - n.z);
-  sfx.play('talk');
-  const pr = progress();
-  const key = i => `npc:${n.def.id}:${i}`;
-  const voice = npcVoice(n.def.id);   // NPC'nin ses profili
-  try {
-    if (n.active?.done) {
-      // Görev teslim
-      const g = n.active.gorev;
-      n.active = null;
-      await speak(g.odul || 'Teşekkür ederim!', { voice });
-      await completeTask(n, g);
-    } else if (n.active) {
-      const left = n.active.need - n.active.got;
-      await speak(`${cap(SAYI[left] || String(left))} tane daha bulmalısın. Hadi!`, { voice });
-    } else {
-      const g = pickTask(n);
-      if (g) {
-        // İlk konuşmada selam
-        if (n.def.konusmalar?.length && n.line === 0) { await speak(n.def.konusmalar[0], { key: key(0), voice }); n.line = 1; }
-        await speak(g.anlatim || 'Bana yardım eder misin?', { key: `gorev:${g.id}`, voice });
-        await startTask(n, g);
-      } else {
-        const lines = n.def.konusmalar?.length ? n.def.konusmalar : ['Merhaba!'];
-        const i = n.line % lines.length; n.line++;
-        await speak(lines[i], { key: key(i), voice });
-      }
+  if (n.active?.done) {
+    const g = n.active.gorev;
+    n.active = null;
+    showTask(npcs.find(other => other.active));
+    await completeTask(n, g);
+  } else if (n.active) {
+    showTask(n);
+    npcSay(n, n.active.gorev.anlatim, { key: 'gorev:' + n.active.gorev.id });
+  } else {
+    const g = pickTask(n);
+    if (g) await startTask(n, g);
+    else {
+      const lines = n.def.konusmalar?.length ? n.def.konusmalar : ['Merhaba!'];
+      const i = n.line++ % lines.length;
+      npcSay(n, lines[i], { key: `npc:${n.def.id}:${i}` });
     }
-  } finally {
-    n.talking = false; talkingNpc = null; refreshMarkers();
   }
+  refreshMarkers();
 }
 
 function pickTask(n) {
@@ -460,17 +495,16 @@ async function startTask(n, g) {
     const need = g.hedef.adet;
     n.active = { gorev: g, need, got: 0, done: false };
     spawnCollectibles(n, g.hedef.ikon, need);
-    const e = esyaAd(g);
-    await speak(e ? `Etrafta ${SAYI[need] || need} ${e} var. Hepsini bul!` : `Etrafta ${SAYI[need] || need} tane var. Hepsini bul!`);
+    showTask(n);
+    sfx.play('pop');
+    npcSay(n, g.anlatim, { key: 'gorev:' + g.id, recordingOnly: true });
     return;
   }
   // Bulmaca görevi
   const def = (g.hedef?.bulmaca && content.bulmacalar.find(b => b.id === g.hedef.bulmaca)) || pickPuzzle(regionById(n.region).alan);
   if (!def) { await completeTask(n, g); return; }
   const res = await runPuzzle(def);
-  const voice = npcVoice(n.def.id);
-  if (res.solved) { await speak(g.odul || 'Teşekkür ederim!', { voice }); await completeTask(n, g); }
-  else await speak('Sonra yine gel, birlikte çözeriz.', { voice });
+  if (res.solved) await completeTask(n, g);
 }
 
 async function completeTask(n, g) {
@@ -556,32 +590,26 @@ async function awardStar(id, at) {
   store.saveProgress({ yildiz: { ...(pr.yildiz || {}), [id]: true } });
   const s = W.stars.find(x => x.id === id);
   if (s) { s.taken = true; s.mesh.visible = false; }
-  awarding = true; lastProgress = time;
-  try {
-    sfx.play('star');
-    fx?.burst('confetti', body.pos.x, body.pos.y + 1.5, body.pos.z);
-    const el = document.createElement('div'); el.className = 'yildiz-patlama'; el.textContent = '⭐';
-    document.body.appendChild(el); setTimeout(() => el.remove(), 2300);
-    updateHud(true);
-    updateGates();            // köprü sayacı hemen güncellensin
-    refreshStones(); refreshMarkers();
-    const name = childName(), ov = pick(OVGU);
-    await speak(`${ov} ${name}! Bir yıldız kazandın!`, { key: `aferin-${1 + Math.floor(Math.random() * 3)}`, alt: `${ov}! Bir yıldız kazandın!` });
-    // Aile mesajı
-    const msgs = (content.aileMesajlari || []).filter(m => m && m.metin);
-    if (msgs.length) {
-      let m = pick(msgs);
-      if (msgs.length > 1 && m === lastMsg) m = msgs.find(x => x !== lastMsg);
-      lastMsg = m;
-      await speak(`${m.kimden ? m.kimden + ' diyor ki: ' : ''}${m.metin}`, { key: `mesaj:${m.id}` });
-    }
-    // Sonraki adım
-    await speak(kopruAcildi ? 'Köprü açıldı! Hadi gidelim!' : 'Yeni bir görev için ünlemli arkadaşları bul!');
+  lastProgress = time;
+  sfx.play('star');
+  fx?.burst('confetti', body.pos.x, body.pos.y + 1.5, body.pos.z);
+  const el = document.createElement('div'); el.className = 'yildiz-patlama'; el.textContent = '⭐';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 2300);
+  updateHud(true);
+  updateGates();            // köprü sayacı hemen güncellensin
+  refreshStones(); refreshMarkers();
+  updateFriends(true);
+  // Tek bir kesilebilir ödül sesi. Yeni etkileşimler ses kuyruğu oluşturmaz.
+  const msgs = (content.aileMesajlari || []).filter(m => m?.metin);
+  if (kopruAcildi) {
     kopruAcildi = false;
-  } finally {
-    awarding = false;         // hata olsa bile etkileşim kilidi açılır
-    updateGates();
-    updateFriends(true);
+    speak('Köprü açıldı! Hadi gidelim!');
+  } else if (msgs.length) {
+    const others = msgs.filter(m => m !== lastMsg);
+    lastMsg = pick(others.length ? others : msgs);
+    speak(lastMsg.metin, { key: lastMsg.sesKey || 'mesaj:' + lastMsg.id });
+  } else {
+    speak('Bir yıldız kazandın!', { key: `aferin-${1 + Math.floor(Math.random() * 3)}`, recordingOnly: true });
   }
 }
 
@@ -672,7 +700,7 @@ function sayOnce(key, text, cooldown = 6) {
   announced.set(key, time);
   speak(text);
 }
-const BIR_KEZ = 1e9;
+
 
 // ---------------- Döngü ----------------
 const clock = new THREE.Clock();
@@ -688,6 +716,8 @@ function nearestInteractable() {
 }
 
 async function interact(it) {
+  endNpcSpeech();
+  stopSpeak();
   input.showAction(null); lastProgress = time;
   if (it.kind === 'npc') await talkTo(it.n);
   else if (it.kind === 'stone') await useStone(it.s);
@@ -711,7 +741,7 @@ function frame() {
 
 function tick(dt, draw = true) {
   time += dt;
-  if (!inGame || !W) { if (draw) renderer.render(scene, camera); return; }
+  if (!inGame || !W) return;
 
   const inp = input.poll();
   updateMovers(W.colliders, time);
@@ -746,7 +776,10 @@ function tick(dt, draw = true) {
   dr = Math.atan2(Math.sin(dr), Math.cos(dr));
   player.group.rotation.y += dr * Math.min(1, dt * 14);
   player.animate({ speed, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped }, dt);
-  if (body.grounded && speed > 0.3 && Math.sin(time * 16) > 0.95) sfx.play('step');
+  if (body.grounded && speed > 0.1) {
+    strideDistance += speed * TUNING.speed * dt;
+    if (strideDistance >= 1.8) { sfx.play('step'); strideDistance %= 1.8; }
+  } else { strideDistance = 0; }
 
   // Gölge zemine
   const gy = groundY(p.x, p.z, p.y + 0.1);
@@ -824,10 +857,10 @@ function gameplay(dt) {
     const d = Math.hypot(p.x - c.x, p.z - c.z);
     if (d < 2.2) {
       if (carriedKey && carriedKey.region === c.region) {
-        c.open = true; c.hazine.visible = true; carriedKey.mesh.visible = false; carriedKey = null;
+        c.open = true; carriedKey.mesh.visible = false; carriedKey = null;
         fx?.burst('sparkle', c.x, GROUND + 1.2, c.z);
         sfx.play('open');
-        c.opening = 0;
+        c.hazine.visible = false;
         awardStar(`${c.region}-sandik`, new THREE.Vector3(c.x, GROUND + 1.5, c.z));
       } else {
         const r = regionById(c.region);
@@ -848,8 +881,10 @@ function gameplay(dt) {
       sfx.play('pop');
       if (a.got >= a.need) {
         a.done = true; refreshMarkers();
-        speak(a.npc.def.adYonelme ? `Hepsini buldun! Şimdi ${a.npc.def.adYonelme} geri götür.` : 'Hepsini buldun! Şimdi geri götür.');
-      } else speak(cap(SAYI[a.got] || String(a.got)) + '!');
+        lastProgress = time - 13;
+        sfx.play('yes');
+      }
+      showTask(it.npc);
     }
   }
   // Numaralı taşlar
@@ -866,29 +901,23 @@ function gameplay(dt) {
       sayOnce('kapi-' + g.x + g.z, `Bu kapı için ${SAYI[g.need] || g.need} yıldız lazım. Şimdi ${SAYI[n] || n} yıldızın var.`, 12);
     }
   }
-  // Yakınlık cümleleri (nesne başına oturumda bir kez)
-  if (!busy && !talkingNpc && !awarding) {
-    const pr2 = progress();
-    for (const n of npcs) {
-      if (n.marker.userData.e === '❗' && Math.hypot(p.x - n.x, p.z - n.z) < 3.8) sayOnce('yak-npc-' + n.def.id, `${n.def.ad}! Konuşmak için düğmeye bas.`, BIR_KEZ);
-    }
-    for (const s of W.stones) {
-      if (!pr2.yildiz?.[s.id] && Math.hypot(p.x - s.x, p.z - s.z) < 3.8) sayOnce('yak-tas-' + s.id, 'Bulmaca taşı! Düğmeye bas, birlikte çözelim.', BIR_KEZ);
-    }
-    if (W.wardrobe && Math.hypot(p.x - W.wardrobe.x, p.z - W.wardrobe.z) < 3.8) sayOnce('yak-dolap', 'Kıyafet dolabı! Düğmeye bas, kıyafetini değiştir.', BIR_KEZ);
-  }
   // Bölge değişimi
   const r = W.regionAt(p.x, p.z);
   if (r && r !== currentRegion) {
     currentRegion = r;
     sfx.music(r.music);
+    nextAmbience = time + 4;
     const el = document.createElement('div'); el.className = 'bolge-adi'; el.textContent = r.emoji;
     document.body.appendChild(el); setTimeout(() => el.remove(), 2700);
   }
-  // Ada tanıtımı: başka konuşma sürüyorsa bitince söylenir
-  if (currentRegion && !announced.has('bolge-' + currentRegion.id)) sayOnce('bolge-' + currentRegion.id, BOLGE_GIRIS[currentRegion.id] || currentRegion.ad + '!', BIR_KEZ);
+  if (r && !busy && time >= nextAmbience) {
+    sfx.ambience(r.id);
+    nextAmbience = time + (r.id === 'sahil' ? 5 : 10) + Math.random() * 4;
+  }
+
   // Etkileşim düğmesi
-  const it = (talkingNpc || awarding) ? null : nearestInteractable();
+  if (talkingNpc && Math.hypot(p.x - talkingNpc.x, p.z - talkingNpc.z) > 3.6) endNpcSpeech();
+  const it = nearestInteractable();
   input.showAction(it ? it.icon : null);
   if (it && input.state.actionPressed) interact(it);
 }
@@ -904,7 +933,11 @@ function animateWorld(dt) {
     sp.obj.rotation.y += dt * sp.speed;
     if (sp.bob) sp.obj.position.y = sp.base + Math.sin(time * 2) * 0.12;
   }
-  for (const c of W.chests) if (c.open && c.lid.rotation.x > -1.9) c.lid.rotation.x = Math.max(-1.9, c.lid.rotation.x - dt * 4);
+  for (const c of W.chests) {
+    if (!c.open || c.lid.rotation.x <= -1.9) continue;
+    c.lid.rotation.x = Math.max(-1.9, c.lid.rotation.x - dt * 3.2);
+    c.hazine.visible = c.lid.rotation.x < -0.65;
+  }
   for (const g of W.gates) {
     if (g.open && g.door.position.y > -3.2) g.door.position.y -= dt * 2;
     const c = g.door.userData.curtain; if (c) c.material.opacity = g.open ? 0 : 0.22 + Math.sin(time * 3 + g.x) * 0.08;
