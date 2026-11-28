@@ -24,10 +24,15 @@
 
   <!-- Oyun içi göstergeler -->
   <div id="hud" hidden>
-    <div class="sayac" id="altin-sayac"><span class="ikon">🪙</span><span id="altin">0</span></div>
+    <div class="sayac" id="altin-sayac">
+      <svg class="altin-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="#ffd54f" stroke="#e68a00" stroke-width="2"/><circle cx="12" cy="12" r="7" fill="none" stroke="#fff3a8" stroke-width="1.5"/><text x="12" y="16" text-anchor="middle" font-size="11" font-weight="900" fill="#b26a00">★</text></svg>
+      <span id="altin">0</span>
+    </div>
     <div class="sayac" id="yildiz-sayac"><span class="ikon">⭐</span><span id="yildiz">0</span></div>
     <div id="gorev-sayac" role="status" hidden></div>
-    <button id="yardim-dugme" aria-label="Ne yapmalıyım?">🔊</button>
+    <button id="gardrop-dugme" class="hud-dugme" aria-label="Gardırop">👕<span class="bildirim-nokta" hidden></span></button>
+    <button id="ses-dugme" class="hud-dugme" aria-label="Sesi aç veya kapat">🔊</button>
+    <button id="yardim-dugme" class="hud-dugme" aria-label="Ne yapmalıyım?">💡</button>
     <button id="ev-dugme" class="kose-dugme" aria-label="Başlık ekranı">🏠</button>
   </div>
 
@@ -36,6 +41,7 @@
     <div id="joystick-alan"></div>
     <div id="joystick"><div id="joystick-top"></div></div>
     <button id="ziplama" aria-label="Zıpla">⬆️</button>
+    <button id="dash-dugme" aria-label="Atıl">💨</button>
     <button id="eylem" aria-label="Konuş" hidden>💬</button>
   </div>
 
@@ -59,7 +65,7 @@
     <button id="ayar" class="kose-dugme" aria-label="Ebeveyn paneli (basılı tutun)">⚙️<svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16"/></svg></button>
   </div>
 
-  <div id="yon-uyari" aria-hidden="true">📱↻</div>
+  <div id="yon-uyari" aria-hidden="true"><span class="yon-ikon">📱↻</span></div>
   <div id="altyazi"></div>
   <div id="overlay"></div>
   <div id="yukleniyor">🐻</div>

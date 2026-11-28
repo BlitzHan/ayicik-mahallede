@@ -1,6 +1,7 @@
 // Ayıcık Mahallede — çekirdek: başlık ekranı, oyun döngüsü, etkileşimler, ödüller.
 import * as THREE from 'three';
 import { store, loadBaseContent } from './core/store.js';
+import { hasAffordableLocked, nextLockedGift, itemKey } from './core/catalog.js';
 import { speak, stopSpeak, unlockAudio, npcVoice, isSpeaking } from './core/speech.js';
 import { sfx } from './core/sfx.js';
 import { normalizeContent } from './core/content.js';
@@ -14,13 +15,6 @@ import { createParticles } from './world/particles.js';
 
 const $ = id => document.getElementById(id);
 const SAYI = ['sıfır', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz', 'on'];
-const KOSTUMLER = [
-  { altin: 15, ad: 'kep', emoji: '🧢', soz: 'Yeni şapka kazandın!' },
-  { altin: 40, ad: 'cicek', emoji: '🌸', soz: 'Çiçekli taç kazandın!' },
-  { altin: 70, ad: 'fes', emoji: '🎩', soz: 'Kırmızı fes kazandın!' },
-  { altin: 110, ad: 'tac', emoji: '👑', soz: 'Altın taç kazandın!' },
-  { altin: 160, ad: 'kask', emoji: '⛑️', soz: 'Yeşil kask kazandın!' },
-];
 // Toplama görevlerinde eşya adı (icerik'te hedef.ad yoksa emojiden)
 const ESYA_AD = { '🍎': 'elma', '🌷': 'çiçek', '✏️': 'kalem', '⚽': 'top', '🌾': 'buğday', '🐟': 'balık', '🥯': 'simit', '🍵': 'çay bardağı' };
 const esyaAd = g => g?.hedef?.ad || ESYA_AD[g?.hedef?.ikon] || '';
@@ -70,6 +64,8 @@ let currentRegion = null;
 let strideDistance = 0;
 let nextAmbience = 0;
 let time = 0;
+let coinCombo = 0, lastCoinTime = -10;
+const burstCoins = [];
 const announced = new Map();  // sesli uyarı bekleme süreleri
 
 const prof = () => store.activeProfile();
@@ -177,7 +173,12 @@ async function startGame() {
     scene.add(player.group); scene.add(player.shadow);
   }
   player.setScarf(prof().renk || '#e53935');
-  player.setCostume(progress().kostum || null); player.setShirt(store.getShirt(progress().gomlek)); castShadows(player.group);
+  const pr0 = progress();
+  player.setFur?.(pr0.kurk || 'klasik');
+  player.setCostume(pr0.kostum || null);
+  player.setGlasses?.(pr0.gozluk || null);
+  player.setBack?.(pr0.sirt || null);
+  player.setShirt(store.getShirt(pr0.gomlek)); castShadows(player.group);
   body = createBody(W.spawn.x, W.spawn.y, W.spawn.z);
   body.facing = Math.PI; player.group.rotation.y = Math.PI;   // kuzeye, kameradan uzağa
   camYaw = 0;
@@ -186,12 +187,14 @@ async function startGame() {
   guideKey = '';
   lastProgress = time;
   strideDistance = 0;
+  coinCombo = 0; lastCoinTime = -10;
   input.reset();
   setupNpcs();
   applyProgress();
   updateFriends();
   loadPhotos();
   updateHud();
+  syncMuteBtn();
   inGame = true;
   import('./puzzles/index.js').catch(() => {});
   try { renderer.compile(scene, camera); } catch (_) {}
@@ -250,6 +253,11 @@ function applyProgress() {
     k.taken = done; k.mesh.visible = !done;
   }
   for (const c of W.coins) c.taken = false;
+  for (const sc of W.smashCrates || []) {
+    sc.broken = false; sc.mesh.visible = true;
+    sc.collider.min.y = sc.y; sc.collider.max.y = sc.y + 1.15;
+  }
+  while (burstCoins.length) { const bc = burstCoins.pop(); scene.remove(bc.mesh); }
   updateGates(true);
 }
 
@@ -324,14 +332,14 @@ function guideInfo(t) {
 let guideKey = '', guideSpoke = -99;
 function updateGuide() {
   if (!guide) guide = makeGuide();
-  const idle = time - lastProgress > 12 && !busy && !talkingNpc;
+  const idle = time - lastProgress > 15 && !busy && !talkingNpc;
   const t = idle ? guideTarget() : null;
   const dx = t ? t.x - body.pos.x : 0, dz = t ? t.z - body.pos.z : 0, d = Math.hypot(dx, dz);
   guide.visible = !!t && d > 3.5;
   if (!guide.visible) { guideKey = ''; return; }
-  // Sesli ipucu: ok belirince bir kez, çocuk durgunsa ~20 sn'de bir tekrar
+  // Sesli ipucu: ok belirince bir kez, çocuk durgunsa ~45 sn'de bir tekrar
   const gi = guideInfo(t);
-  if (!isSpeaking() && (gi.key !== guideKey || time - guideSpoke > 20)) {
+  if (!isSpeaking() && (gi.key !== guideKey || time - guideSpoke > 45)) {
     guideKey = gi.key; guideSpoke = time; speak(gi.text);
   }
   guide.position.set(body.pos.x + dx / d * 1.5, body.pos.y + 0.35 + Math.abs(Math.sin(time * 4)) * 0.15, body.pos.z + dz / d * 1.5);
@@ -511,8 +519,8 @@ async function completeTask(n, g) {
   const pr = progress();
   store.saveProgress({ gorevler: { ...(pr.gorevler || {}), [g.id]: true } });
   const id = g === n.ana ? `${n.region}-gorev` : `${n.region}-gorev-${g.id}`;
+  spawnBurstCoins(n.x, GROUND + 1.4, n.z, 8);
   if (!pr.yildiz?.[id]) await awardStar(id, n.model.group.position);
-  else await giveCoins(5, n.model.group.position);
 }
 
 // Zemin boş mu: ev, ağaç, taş gibi bir nesnenin içine eşya düşmesin
@@ -548,12 +556,15 @@ function spawnCollectibles(n, ikon, count) {
 // ---------------- Bulmacalar ----------------
 function regionById(id) { return REGIONS.find(r => r.id === id); }
 
+const TACTILE_TUR = new Set(['say', 'hafiza', 'esles', 'sirala']);
 function pickPuzzle(alan) {
   const pool = content.bulmacalar.filter(b => b.alan === alan);
   if (!pool.length) return null;
   const solved = progress().cozulen || {};
   const fresh = pool.filter(b => !solved[b.id]);
-  return pick(fresh.length ? fresh : pool);
+  const cand = fresh.length ? fresh : pool;
+  const tactile = cand.filter(b => TACTILE_TUR.has(b.tur));
+  return pick(tactile.length ? tactile : cand);
 }
 
 async function runPuzzle(def) {
@@ -578,8 +589,43 @@ async function useStone(st) {
   const res = await runPuzzle(def);
   if (!res.solved) return;
   const pr = progress();
-  if (!pr.yildiz?.[st.id]) await awardStar(st.id, st.group.position.clone().add(new THREE.Vector3(0, 1.6, 0)));
-  else await giveCoins(3, st.group.position);
+  const at = st.group.position.clone().add(new THREE.Vector3(0, 1.4, 0));
+  spawnBurstCoins(at.x, at.y, at.z, 10);
+  if (!pr.yildiz?.[st.id]) await awardStar(st.id, at);
+  await maybeGiftUnlock();
+}
+
+async function maybeGiftUnlock() {
+  const pr = progress();
+  const solvedCount = Object.keys(pr.cozulen || {}).length;
+  if (solvedCount % 2 !== 1) return;
+  const gift = nextLockedGift(pr);
+  if (!gift) return;
+  const yeniEsya = [...new Set([...(pr.esya || []), gift.key || itemKey(gift.kat, gift.ad)])];
+  const patch = { esya: yeniEsya };
+  if (gift.kat === 'sapka') {
+    patch.kostumler = [...new Set([...(pr.kostumler || []), gift.ad])];
+    patch.kostum = gift.ad;
+    player.setCostume(gift.ad);
+  } else if (gift.kat === 'gozluk') {
+    patch.gozluk = gift.ad;
+    player.setGlasses?.(gift.ad);
+  } else if (gift.kat === 'sirt') {
+    patch.sirt = gift.ad;
+    player.setBack?.(gift.ad);
+  } else if (gift.kat === 'kurk') {
+    patch.kurk = gift.ad;
+    player.setFur?.(gift.ad);
+  }
+  store.saveProgress(patch);
+  castShadows(player.group);
+  player.triggerCelebrate?.();
+  sfx.play('tada');
+  fx?.burst('confetti', body.pos.x, body.pos.y + 1.5, body.pos.z);
+  const el = document.createElement('div'); el.className = 'yildiz-patlama'; el.textContent = gift.ikon;
+  document.body.appendChild(el); setTimeout(() => el.remove(), 2300);
+  updateHud();
+  speak(gift.soz || 'Sürpriz kostüm kazandın!', { key: 'kostum' });
 }
 
 // ---------------- Ödüller ----------------
@@ -592,6 +638,7 @@ async function awardStar(id, at) {
   if (s) { s.taken = true; s.mesh.visible = false; }
   lastProgress = time;
   sfx.play('star');
+  player?.triggerCelebrate?.();
   fx?.burst('confetti', body.pos.x, body.pos.y + 1.5, body.pos.z);
   const el = document.createElement('div'); el.className = 'yildiz-patlama'; el.textContent = '⭐';
   document.body.appendChild(el); setTimeout(() => el.remove(), 2300);
@@ -603,6 +650,8 @@ async function awardStar(id, at) {
   const msgs = (content.aileMesajlari || []).filter(m => m?.metin);
   if (kopruAcildi) {
     kopruAcildi = false;
+    const banner = document.createElement('div'); banner.className = 'bolge-adi'; banner.textContent = '🌉 Yeni Ada Açıldı!';
+    document.body.appendChild(banner); setTimeout(() => banner.remove(), 2700);
     speak('Köprü açıldı! Hadi gidelim!');
   } else if (msgs.length) {
     const others = msgs.filter(m => m !== lastMsg);
@@ -613,9 +662,24 @@ async function awardStar(id, at) {
   }
 }
 
-async function giveCoins(n, at) {
-  for (let i = 0; i < n; i++) { setTimeout(() => sfx.play('coin'), i * 120); }
-  addCoins(n);
+function spawnBurstCoins(x, y, z, count = 3) {
+  for (let i = 0; i < count; i++) {
+    const mesh = new THREE.Mesh(W.coinGeo, W.coinMat);
+    mesh.rotation.x = Math.PI / 2;
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    const a = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+    const sp = 1.6 + Math.random() * 1.4;
+    burstCoins.push({ mesh, x, y, z, vx: Math.cos(a) * sp, vy: 5.2 + Math.random() * 2.2, vz: Math.sin(a) * sp, age: 0 });
+  }
+}
+
+function playComboCoin() {
+  if (time - lastCoinTime < 1.35) coinCombo = Math.min(8, coinCombo + 1);
+  else coinCombo = 0;
+  lastCoinTime = time;
+  const pitch = 1 + coinCombo * 0.065;
+  sfx.play('coin', { pitch });
 }
 
 function addCoins(n) {
@@ -623,26 +687,24 @@ function addCoins(n) {
   const altin = (pr.altin || 0) + n;
   store.saveProgress({ altin });
   updateHud(false, true);
-  // Kostüm kazanımı
-  const owned = new Set(pr.kostumler || []);
-  const k = KOSTUMLER.find(k => altin >= k.altin && !owned.has(k.ad));
-  if (k) {
-    owned.add(k.ad);
-    store.saveProgress({ kostumler: [...owned], kostum: k.ad });
-    player.setCostume(k.ad); castShadows(player.group);
-    sfx.play('star');
-    const el = document.createElement('div'); el.className = 'yildiz-patlama'; el.textContent = k.emoji;
-    document.body.appendChild(el); setTimeout(() => el.remove(), 2300);
-    speak(k.soz);
-  }
 }
 
 function updateHud(starPop = false, coinPop = false) {
   const pr = progress();
   $('altin').textContent = pr.altin || 0;
   $('yildiz').textContent = starCount();
+  const dot = $('gardrop-dugme')?.querySelector('.bildirim-nokta');
+  if (dot) dot.hidden = !hasAffordableLocked(pr);
   if (starPop) bump('yildiz-sayac');
   if (coinPop) bump('altin-sayac');
+}
+
+function syncMuteBtn() {
+  const b = $('ses-dugme');
+  if (!b) return;
+  const m = sfx.isMuted();
+  b.textContent = m ? '🔇' : '🔊';
+  b.setAttribute('aria-pressed', String(m));
 }
 // Köy dostları: her yıldız mahalleye yeni bir küçük dost getirir, ev çevresinde dolaşır.
 let friends = [];
@@ -709,10 +771,44 @@ const tmpV = new THREE.Vector3();
 function nearestInteractable() {
   const p = body.pos; let best = null, bd = Infinity;
   const consider = (d, item) => { if (d < bd) { bd = d; best = item; } };
-  for (const n of npcs) { const d = Math.hypot(p.x - n.x, p.z - n.z); if (d < 2.6) consider(d, { kind: 'npc', n, icon: '💬' }); }
-  for (const s of W.stones) { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < 2.4) consider(d, { kind: 'stone', s, icon: '🧩' }); }
-  if (W.wardrobe) { const d = Math.hypot(p.x - W.wardrobe.x, p.z - W.wardrobe.z); if (d < 2.4) consider(d, { kind: 'wardrobe', icon: '👕' }); }
+  for (const n of npcs) { const d = Math.hypot(p.x - n.x, p.z - n.z); if (d < 2.6) consider(d, { kind: 'npc', n, icon: '💬', label: 'Konuş' }); }
+  for (const s of W.stones) { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < 2.4) consider(d, { kind: 'stone', s, icon: '🧩', label: 'Bulmaca' }); }
+  if (W.wardrobe) { const d = Math.hypot(p.x - W.wardrobe.x, p.z - W.wardrobe.z); if (d < 2.4) consider(d, { kind: 'wardrobe', icon: '👕', label: 'Gardırop' }); }
   return Math.abs(p.y - GROUND) < 1.5 ? best : null;
+}
+
+async function openWardrobeNow() {
+  if (!inGame || busy) return;
+  endNpcSpeech();
+  stopSpeak();
+  input.showAction(null);
+  const cd = camDist, cp = camPitch, cy = camYaw;
+  busy = true; input.reset(); camDist = 3.2; camPitch = 0.16;
+  $('hud').hidden = true;
+  // Ayının önü kameraya engel olmayan en açık yöne dönsün
+  const p = body.pos;
+  let bestYaw = camYaw, bestHit = -1;
+  for (const off of [0, Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+    const y = cy + off;
+    const h = rayHit(W.camRay, p.x, p.y + 1.4, p.z, Math.sin(y) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(y) * Math.cos(camPitch), 4.0);
+    if (h > bestHit) { bestHit = h; bestYaw = y; }
+    if (h >= 3.8) break;
+  }
+  camYaw = bestYaw;
+  body.facing = Math.atan2(Math.sin(camYaw), Math.cos(camYaw));
+  player.group.rotation.y = body.facing;
+  try {
+    await openWardrobe({
+      player, store, sfx, speak, camera, progress,
+      saveProgress: p => store.saveProgress(p),
+      onChange: () => { castShadows(player.group); updateHud(); },
+      onCoins: () => updateHud(false, true),
+      onRotate: (dx) => { body.facing += dx * 0.015; },
+    });
+  } finally {
+    if (inGame) $('hud').hidden = false;
+    camDist = cd; camPitch = cp; camYaw = cy; busy = false; input.reset(); updateHud();
+  }
 }
 
 async function interact(it) {
@@ -721,17 +817,7 @@ async function interact(it) {
   input.showAction(null); lastProgress = time;
   if (it.kind === 'npc') await talkTo(it.n);
   else if (it.kind === 'stone') await useStone(it.s);
-  else if (it.kind === 'wardrobe') {
-    // Dolap: şapka ve fotoğraftan gömlek seçimi; ayı kameraya döner
-    const owned = new Set(progress().kostumler || []), cd = camDist;
-    busy = true; input.reset(); camDist = 3.8;
-    body.facing = Math.atan2(camera.position.x - body.pos.x, camera.position.z - body.pos.z);
-    try {
-      await openWardrobe({ player, store, sfx, speak, camera, progress, saveProgress: p => store.saveProgress(p),
-        kostumler: KOSTUMLER.filter(k => owned.has(k.ad)).map(k => ({ ad: k.ad, ikon: k.emoji })),
-        onChange: () => castShadows(player.group) });
-    } finally { camDist = cd; busy = false; input.reset(); }
-  }
+  else if (it.kind === 'wardrobe') await openWardrobeNow();
 }
 
 function frame() {
@@ -757,8 +843,16 @@ function tick(dt, draw = true) {
     stepBody(body, { move: { x: 0, y: 0 }, jumpPressed: false, jumpHeld: false }, camYaw, W.colliders, dt);
   }
   if (body.jumped) sfx.play('jump');
+  if (body.doubleJumped) fx.burst('sparkle', body.pos.x, body.pos.y + 0.5, body.pos.z);
+  if (body.dashStarted) { sfx.play('dash'); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
   if (body.landed) { sfx.play('land'); fx.burst('dust', body.pos.x, body.pos.y + 0.05, body.pos.z); }
-  if (body.bounced) sfx.play('bounce');
+  if (body.bounced) {
+    sfx.play('bounce');
+    fx.burst('sparkle', body.pos.x, body.pos.y + 0.2, body.pos.z);
+    for (const m of W.mushrooms || []) {
+      if (m.collider === body.groundCollider || Math.hypot(body.pos.x - m.x, body.pos.z - m.z) < 1.3) m.bounceAnim = 1;
+    }
+  }
 
   // Su: yumuşakça kıyıya
   if (body.pos.y < -0.8) {
@@ -775,7 +869,7 @@ function tick(dt, draw = true) {
   let dr = target - player.group.rotation.y;
   dr = Math.atan2(Math.sin(dr), Math.cos(dr));
   player.group.rotation.y += dr * Math.min(1, dt * 14);
-  player.animate({ speed, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped }, dt);
+  player.animate({ speed, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped, doubleJumped: body.doubleJumped, dashing: body.dashing }, dt);
   if (body.grounded && speed > 0.1) {
     strideDistance += speed * TUNING.speed * dt;
     if (strideDistance >= 1.8) { sfx.play('step'); strideDistance %= 1.8; }
@@ -798,8 +892,9 @@ function tick(dt, draw = true) {
   const head = tmpV.set(p.x, p.y + 1.4, p.z);
   const dirX = Math.sin(camYaw) * Math.cos(camPitch), dirY = Math.sin(camPitch), dirZ = Math.cos(camYaw) * Math.cos(camPitch);
   const hit = rayHit(W.camRay, head.x, head.y, head.z, dirX, dirY, dirZ, camDist);
-  const d = Math.max(1.8, hit - 0.3);
-  camera.position.set(head.x + dirX * d, Math.max(0.6, head.y + dirY * d), head.z + dirZ * d);
+  const d = Math.max(0.7, hit - 0.35);
+  const lift = d < 2.2 ? (2.2 - d) * 0.45 : 0;
+  camera.position.set(head.x + dirX * d, Math.max(0.6, head.y + dirY * d + lift), head.z + dirZ * d);
   camera.lookAt(head.x, head.y + 0.2, head.z);
 
   if (!busy) gameplay(dt);
@@ -825,12 +920,60 @@ function groundY(x, z, maxY) {
 function gameplay(dt) {
   const p = body.pos;
 
-  // Altınlar
+  // Kırılabilir ahşap kutular (atılma ile çarpınca ya da üstüne basınca/zıplayınca kırılır!)
+  for (const sc of W.smashCrates || []) {
+    if (sc.broken) continue;
+    const hitDash = body.dashing && Math.hypot(p.x - sc.x, p.z - sc.z) < 1.5 && Math.abs(p.y - sc.y) < 1.6;
+    const hitBody = body.hitCollider === sc.collider && body.dashing;
+    const hitStomp = body.groundCollider === sc.collider && (body.landed || body.vel.y <= 0);
+    if (hitDash || hitBody || hitStomp) {
+      sc.broken = true;
+      sc.mesh.visible = false;
+      sc.collider.min.y = -50; sc.collider.max.y = -49;
+      sfx.play('smash');
+      fx.burst('dust', sc.x, sc.y + 0.6, sc.z);
+      fx.burst('sparkle', sc.x, sc.y + 0.8, sc.z);
+      spawnBurstCoins(sc.x, sc.y + 0.7, sc.z, sc.coins || 3);
+      if (hitStomp) { body.vel.y = 7.2; body.grounded = false; body.jumps = 1; }
+    }
+  }
+
+  // Altınlar (mıknatıs + artan combo sesi)
   for (const c of W.coins) {
     if (c.taken) continue;
-    if (Math.abs(p.x - c.x) < 1.1 && Math.abs(p.z - c.z) < 1.1 && Math.abs(p.y + 0.7 - c.y) < 1.3) {
-      c.taken = true; sfx.play('coin'); addCoins(1); fx.burst('sparkle', c.x, c.y, c.z);
+    const dx = p.x - c.x, dy = (p.y + 0.7) - c.y, dz = p.z - c.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 2.6 && dist > 0.01) {
+      const pull = Math.min(1, dt * 11);
+      c.x += dx * pull; c.y += dy * pull; c.z += dz * pull;
     }
+    if (Math.hypot(p.x - c.x, p.z - c.z) < 1.15 && Math.abs(p.y + 0.7 - c.y) < 1.35) {
+      c.taken = true; playComboCoin(); addCoins(1); fx.burst('sparkle', c.x, c.y, c.z);
+    }
+  }
+  // Fırlayan altınlar (kutu kırma / bulmaca ödülü)
+  for (let i = burstCoins.length - 1; i >= 0; i--) {
+    const bc = burstCoins[i];
+    bc.age += dt;
+    bc.vy -= 20 * dt;
+    bc.x += bc.vx * dt; bc.y += bc.vy * dt; bc.z += bc.vz * dt;
+    if (bc.y < GROUND + 0.4) { bc.y = GROUND + 0.4; bc.vy = Math.abs(bc.vy) * 0.45; bc.vx *= 0.75; bc.vz *= 0.75; }
+    if (bc.age > 0.25) {
+      const dx = p.x - bc.x, dy = (p.y + 0.7) - bc.y, dz = p.z - bc.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < 3.4 && d > 0.01) {
+        const pull = Math.min(1, dt * 13);
+        bc.x += dx * pull; bc.y += dy * pull; bc.z += dz * pull;
+      }
+      if (d < 1.25 || bc.age > 12) {
+        scene.remove(bc.mesh);
+        burstCoins.splice(i, 1);
+        if (d < 1.25) { playComboCoin(); addCoins(1); fx.burst('sparkle', bc.x, bc.y, bc.z); }
+        continue;
+      }
+    }
+    bc.mesh.position.set(bc.x, bc.y, bc.z);
+    bc.mesh.rotation.z += dt * 7;
   }
   // Yıldızlar (dünyadaki)
   for (const s of W.stars) {
@@ -907,7 +1050,7 @@ function gameplay(dt) {
     currentRegion = r;
     sfx.music(r.music);
     nextAmbience = time + 4;
-    const el = document.createElement('div'); el.className = 'bolge-adi'; el.textContent = r.emoji;
+    const el = document.createElement('div'); el.className = 'bolge-adi'; el.textContent = `${r.emoji} ${r.ad}`;
     document.body.appendChild(el); setTimeout(() => el.remove(), 2700);
   }
   if (r && !busy && time >= nextAmbience) {
@@ -918,7 +1061,7 @@ function gameplay(dt) {
   // Etkileşim düğmesi
   if (talkingNpc && Math.hypot(p.x - talkingNpc.x, p.z - talkingNpc.z) > 3.6) endNpcSpeech();
   const it = nearestInteractable();
-  input.showAction(it ? it.icon : null);
+  input.showAction(it ? it.icon : null, it ? it.label : null);
   if (it && input.state.actionPressed) interact(it);
 }
 
@@ -943,6 +1086,11 @@ function animateWorld(dt) {
     const c = g.door.userData.curtain; if (c) c.material.opacity = g.open ? 0 : 0.22 + Math.sin(time * 3 + g.x) * 0.08;
   }
   for (const pad of W.pads) if (pad.bounce) { pad.bounce = Math.max(0, pad.bounce - dt * 3); pad.mesh.position.y = 0.2 - Math.sin(pad.bounce * Math.PI) * 0.15; }
+  for (const m of W.mushrooms || []) if (m.bounceAnim) {
+    m.bounceAnim = Math.max(0, m.bounceAnim - dt * 4);
+    const s = Math.sin(m.bounceAnim * Math.PI);
+    m.mesh.scale.set(1 + s * 0.25, 1 - s * 0.3, 1 + s * 0.25);
+  }
   for (const f of W.flags) { const pos = f.geometry.attributes.position; for (let i = 0; i < pos.count; i++) { const x = pos.getX(i); pos.setZ(i, Math.sin(time * 4 + x * 3) * 0.08 * (x + 0.8)); } pos.needsUpdate = true; }
   for (const b of W.birds) {
     b.t += dt;
@@ -976,6 +1124,16 @@ async function boot() {
   renderProfiles();
   $('oyna').onclick = startGame;
   $('ev-dugme').onclick = backToTitle;
+  $('gardrop-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
+  $('ses-dugme')?.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const next = !sfx.isMuted();
+    if (next) stopSpeak();
+    sfx.setMuted(next);
+    if (!next) { unlockAll(); if (inGame && currentRegion) sfx.music(currentRegion.music); else if (!inGame) sfx.music('baslik'); }
+    syncMuteBtn();
+  });
+  syncMuteBtn();
   $('yardim-dugme').addEventListener('pointerdown', e => { e.preventDefault(); yardimSoyle(); });
   $('yildiz-sayac').addEventListener('pointerdown', e => { e.preventDefault(); yildizSoyle(true); });
   addEventListener('pointerdown', () => { unlockAll(); if (!inGame) sfx.music('baslik'); }, { once: true });
@@ -983,7 +1141,7 @@ async function boot() {
   // Arka planda dönen dünya: başlık ekranının arkasında
   camera.position.set(20, 25, 40); camera.lookAt(20, 0, -20);
   $('yukleniyor').classList.add('bitti');
-  setTimeout(() => $('yukleniyor')?.remove(), 700);
+  setTimeout(() => $('yukleniyor')?.remove(), 240);
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   requestAnimationFrame(frame);
 }

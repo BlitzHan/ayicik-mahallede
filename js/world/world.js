@@ -20,6 +20,7 @@ export function buildWorld(scene) {
   const W = {
     colliders, coins: [], stars: [], keys: [], chests: [], stones: [], npcSlots: {}, gates: [],
     pads: [], islands: [], movers: [], spinners: [], birds: [], flags: [], photoFrames: [], wardrobe: null,
+    mushrooms: [], smashCrates: [],
     camOnly: [],                    // yalnız kamera ışını için engeller (ağaç yaprakları)
     regions: REGIONS, spawn: { x: 0, y: GROUND, z: 7 },
   };
@@ -117,9 +118,32 @@ export function buildWorld(scene) {
   function coinsLine(x0, z0, x1, z1, n, y = GROUND + 0.8) {
     for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; addCoin(x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t); }
   }
-  const coinGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.08, 18);
-  const coinMat = toon('#ffc107', { emissive: '#5a3a00' });
+  const coinGeo = (() => {
+    // Kenarı kabartmalı, parlak 3D altın profili (LatheGeometry → tek mesh, InstancedMesh uyumlu)
+    const pts = [
+      new THREE.Vector2(0, -0.045), new THREE.Vector2(0.24, -0.045),
+      new THREE.Vector2(0.26, -0.075), new THREE.Vector2(0.35, -0.075),
+      new THREE.Vector2(0.37, -0.04), new THREE.Vector2(0.37, 0.04),
+      new THREE.Vector2(0.35, 0.075), new THREE.Vector2(0.26, 0.075),
+      new THREE.Vector2(0.24, 0.045), new THREE.Vector2(0, 0.045),
+    ];
+    return new THREE.LatheGeometry(pts, 20);
+  })();
+  const coinMat = toon('#ffd54f', { emissive: '#7a4f00' });
+  W.coinGeo = coinGeo;
+  W.coinMat = coinMat;
   function addCoin(x, y, z) { W.coins.push({ x, y, z, taken: false, base: y }); }
+
+  function addMushroom(x, z, color = '#ff5252', bounce = 16.2) {
+    const m = place(P.bouncyMushroom(color), x, GROUND, z);
+    const col = addCyl(x, z, 0.92, GROUND, GROUND + 0.95, { bounce });
+    W.mushrooms.push({ mesh: m, collider: col, x, z, bounceAnim: 0 });
+  }
+  function addSmashCrate(region, x, z, coins = 3) {
+    const m = place(P.smashCrate(1.15), x, GROUND, z);
+    const col = addBox(x - 0.58, GROUND, z - 0.58, x + 0.58, GROUND + 1.15, z + 0.58, { smash: true });
+    W.smashCrates.push({ region, mesh: m, collider: col, x, y: GROUND, z, broken: false, coins });
+  }
 
   const starGeo = (() => {
     const s = new THREE.Shape();
@@ -231,13 +255,15 @@ export function buildWorld(scene) {
     W.photoFrames.push(fr);
   }
   const heart = P.emojiSprite('👨‍👩‍👧‍👦', 1.1); heart.position.set(0, 4, 0); board.add(heart);
-  place(board, 0, GROUND, -8.6); addBox(-2.7, GROUND, -8.8, 2.7, GROUND + 3.5, -8.4);
+  place(board, 0, GROUND, -8.6); addBox(-2.75, GROUND, -8.9, 2.75, GROUND + 3.5, -8.3);
+  W.camOnly.push({ type: 'box', min: { x: -2.8, y: GROUND, z: -8.95 }, max: { x: 2.8, y: GROUND + 4.4, z: -8.25 } });
   // Gardırop (kostümler)
   const ward = new THREE.Group();
   P.mesh(new THREE.BoxGeometry(1.4, 2.2, 0.8), '#a1887f', 0, 1.1, 0, ward);
   P.mesh(new THREE.BoxGeometry(0.05, 2, 0.05), '#5d4037', 0, 1.1, 0.41, ward);
   const shirt = P.emojiSprite('👕', 0.8); shirt.position.set(0, 2.7, 0); ward.add(shirt);
-  place(ward, -3.2, GROUND, -1.4, 0.3); addBox(-3.9, GROUND, -1.8, -2.5, GROUND + 2.2, -1.0);
+  place(ward, -3.2, GROUND, -1.4, 0.3); addBox(-4.05, GROUND, -2.0, -2.35, GROUND + 2.3, -0.8);
+  W.camOnly.push({ type: 'box', min: { x: -4.1, y: GROUND, z: -2.05 }, max: { x: -2.3, y: GROUND + 3.8, z: -0.75 } });
   W.wardrobe = { x: -3.2, z: -1.4 };
   // Gizli yıldız: sandık kuleleri
   for (const [x, z, n] of [[7, 5, 1], [8.8, 6.8, 2], [7, 8.6, 3]]) {
@@ -248,6 +274,12 @@ export function buildWorld(scene) {
   addKeyChest('mahalle', '#e53935', -12.5, GROUND, 9, 4, -3.5);
   addStone('mahalle', 1, -6, 4);
   addStone('mahalle', 2, 12, -6);
+  addMushroom(-10.5, -2.5, '#ff5252');
+  addMushroom(5.5, 2.5, '#ab47bc');
+  addSmashCrate('mahalle', -4.2, 6.2, 4);
+  addSmashCrate('mahalle', 4.5, 1.5, 3);
+  addSmashCrate('mahalle', -9.2, 7.5, 3);
+  addSmashCrate('mahalle', 9.5, -2.5, 4);
   W.npcSlots.mahalle = [[-6.5, -1.2], [1.5, -5.5], [-12, 0.5], [12, 4]];
   coinsCircle(0, 1, 5, 10);
   coinsLine(-3, 9, -11, 9.5, 5);
@@ -286,6 +318,12 @@ export function buildWorld(scene) {
   addKeyChest('okul', '#fdd835', 10.5, GROUND + 2.2, -48.5, -6, -37);
   addStone('okul', 1, -6, -45);
   addStone('okul', 2, 7, -38);
+  addMushroom(-6.5, -49.5, '#ff7043', 17);
+  addMushroom(6.5, -47, '#ab47bc');
+  addSmashCrate('okul', -3.5, -38, 3);
+  addSmashCrate('okul', 4.5, -36, 4);
+  addSmashCrate('okul', -11, -43, 3);
+  addSmashCrate('okul', 11, -42, 4);
   W.npcSlots.okul = [[-2.8, -47.2], [5, -44], [-10, -37], [10, -35]];
   coinsCircle(0, -40, 5, 10, GROUND + 0.8, 0.3);
 
@@ -308,6 +346,12 @@ export function buildWorld(scene) {
   addKeyChest('cami', '#43a047', 34, GROUND, -53, 35.5, -37.5, 0.5);
   addStone('cami', 1, 35, -44.5);
   addStone('cami', 2, 48.5, -40.5);
+  addMushroom(32, -39, '#43a047');
+  addMushroom(49.5, -33.5, '#ff7043');
+  addSmashCrate('cami', 36, -34, 3);
+  addSmashCrate('cami', 46, -36, 4);
+  addSmashCrate('cami', 48, -45, 3);
+  addSmashCrate('cami', 34, -49, 4);
   W.npcSlots.cami = [[44.5, -43.8], [38, -35], [47, -33], [39.5, -45]];
   coinsCircle(42, -38, 3.5, 8, GROUND + 2.3);
   coinsLine(36, -32, 48, -32, 5);
@@ -362,6 +406,12 @@ export function buildWorld(scene) {
   addKeyChest('sahil', '#1e88e5', 85, GROUND, 2, 35, 0, Math.PI / 2);
   addStone('sahil', 1, 40, 9);
   addStone('sahil', 2, 46, -8.5);
+  addMushroom(52, -4.5, '#1e88e5');
+  addMushroom(37, 2.5, '#ff5252');
+  addSmashCrate('sahil', 39, 3, 3);
+  addSmashCrate('sahil', 45, 6, 4);
+  addSmashCrate('sahil', 50, -2, 3);
+  addSmashCrate('sahil', 41, -7, 4);
   W.npcSlots.sahil = [[38.8, -4.5], [34, 7.5], [53, 2], [44, 11]];
   coinsLine(45, 0, 55, 0, 5);
   coinsCircle(86, 0, 2.6, 6, GROUND + 0.8, 0.5);
@@ -381,7 +431,7 @@ export function buildWorld(scene) {
       ce.set(Math.PI / 2, 0, time * 3 + c.i);
       cq.setFromEuler(ce);
       cs.setScalar(c.taken ? 0 : 1);
-      cp.set(c.x, c.y, c.z);
+      cp.set(c.x, c.y + Math.sin(time * 3.5 + c.i) * 0.08, c.z);
       coinIM.setMatrixAt(c.i, cm.compose(cp, cq, cs));
     }
     coinIM.instanceMatrix.needsUpdate = true;
@@ -397,6 +447,7 @@ export function buildWorld(scene) {
     ...W.stars.map(s => s.mesh), ...W.keys.map(k => k.mesh),
     ...W.chests.map(c => c.mesh), ...W.gates.map(g => g.door.parent), ...W.spinners.map(s => s.obj),
     ...W.flags, ...W.birds.map(b => b.group), ...W.pads.map(p => p.mesh), ...W.photoFrames, boat,
+    ...W.mushrooms.map(m => m.mesh), ...W.smashCrates.map(c => c.mesh),
   ]);
   mergeStatic(scene, dynamic);
 

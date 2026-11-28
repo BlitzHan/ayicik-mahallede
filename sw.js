@@ -1,9 +1,9 @@
 // Çevrimdışı oynamak için: önce ağ, ağ yoksa önbellek. Sürüm değişince eski önbellek silinir.
-const CACHE = 'ayi-v12';
+const CACHE = 'ayi-v13';
 const FILES = [
   './', 'index.html', 'manifest.webmanifest', 'icerik/icerik.json',
   'css/oyun.css', 'css/bulmaca.css', 'css/panel.css',
-  'js/main.js', 'js/core/store.js', 'js/core/speech.js', 'js/core/sfx.js', 'js/core/content.js',
+  'js/main.js', 'js/core/store.js', 'js/core/catalog.js', 'js/core/speech.js', 'js/core/sfx.js', 'js/core/content.js',
   'js/engine/input.js', 'js/engine/physics.js',
   'js/world/bear.js', 'js/world/props.js', 'js/world/world.js',
   'js/world/sky.js', 'js/world/water.js', 'js/world/decor.js', 'js/world/particles.js',

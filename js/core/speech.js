@@ -204,6 +204,11 @@ function caption(text) {
 export async function speak(text, { key, voice, alt, recordingOnly = false } = {}) {
   stopSpeak();
   const my = seq;
+  if (sfx.isMuted?.()) {
+    caption(text);
+    setTimeout(() => { if (my === seq) caption(''); }, 2000);
+    return;
+  }
   sfx.setSpeaking(true);
   konusuyor = true;
   caption(text);

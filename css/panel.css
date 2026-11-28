@@ -119,6 +119,10 @@ select.ap-girdi { width: auto; min-width: 140px; }
 .ap-not {
   background: #fff8e1; border: 1px solid #f3e0a6; border-radius: 12px; padding: 12px 14px; margin: 10px 0 14px; font-size: 14px;
 }
+.ap-hizli-ses {
+  background: linear-gradient(135deg, #fff9eb, #fdf0e3); border-color: #f3c68f; margin-bottom: 12px;
+  display: flex; flex-direction: column; gap: 6px;
+}
 .ap-uyari { background: #fff3e0; border-color: #ffcc80; font-weight: 600; }
 .ap-bolum { margin-bottom: 16px; }
 .ap-kart.ap-bolum > * + * { margin-top: 10px; }

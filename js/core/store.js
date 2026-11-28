@@ -17,6 +17,7 @@ export const SABIT_SATIRLAR = [
   { key: 'aferin-2', metin: 'Harikasın!' },
   { key: 'aferin-3', metin: 'Çok güzel yaptın!' },
   { key: 'tekrar', metin: 'Bir daha deneyelim!' },
+  { key: 'kostum', metin: 'Yeni kostüm kazandın! Harika görünüyorsun!' },
 ];
 
 const BULMACA_TURLERI = ['sec', 'say', 'sirala', 'esles', 'hafiza'];
@@ -39,7 +40,7 @@ function bosOzel() {
   return { v: 1, bulmacalar: [], npcSatirlari: {}, aileMesajlari: [], fotolar: [], kiyafetler: [] };
 }
 function bosIlerleme() {
-  return { altin: 0, yildiz: {}, cozulen: {}, kostum: null, kostumler: [], gomlek: null };
+  return { altin: 0, yildiz: {}, cozulen: {}, kostum: null, kostumler: [], gomlek: null, gozluk: null, sirt: null, kurk: null, esya: [] };
 }
 
 /** NPC nesnesinde konuşma dizisinin alan adı (içerik bankası `konusmalar` kullanır). */
@@ -395,8 +396,12 @@ function ilerlemeNormalle(p, yerinde = false) {
   if (!nesneMi(o.yildiz)) o.yildiz = {};
   if (!nesneMi(o.cozulen)) o.cozulen = {};
   if (!Array.isArray(o.kostumler)) o.kostumler = [];
+  if (!Array.isArray(o.esya)) o.esya = [];
   if (o.kostum !== null && typeof o.kostum !== 'string') o.kostum = null;
   if (o.gomlek !== null && typeof o.gomlek !== 'string') o.gomlek = null;
+  if (o.gozluk !== null && typeof o.gozluk !== 'string') o.gozluk = null;
+  if (o.sirt !== null && typeof o.sirt !== 'string') o.sirt = null;
+  if (o.kurk !== null && typeof o.kurk !== 'string') o.kurk = null;
   return o;
 }
 function ilerlemeOku(id) {

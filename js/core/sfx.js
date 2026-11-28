@@ -2,11 +2,17 @@
 // Web Audio yoksa her çağrı sessizce hiçbir şey yapmaz.
 
 let ctx = null, master = null, sfxBus = null, musicBus = null;
-const vol = { sfx: 0.7, music: 0.25 };
+const vol = { sfx: 0.7, music: 0.15 };
 let unlocked = false;
 let speaking = false;
+let muted = (() => {
+  try {
+    if (new URLSearchParams(location.search).get('sessiz') === '1') return true;
+    return localStorage.getItem('ayi:sessiz') === '1';
+  } catch (_) { return false; }
+})();
 function mixMusic() {
-  if (musicBus) musicBus.gain.setTargetAtTime(vol.music * (speaking ? 0.28 : 1), ctx.currentTime, speaking ? 0.07 : 0.32);
+  if (musicBus && ctx) musicBus.gain.setTargetAtTime(vol.music * (speaking ? 0.28 : 1), ctx.currentTime, speaking ? 0.07 : 0.32);
 }
 
 function ensure() {
@@ -15,7 +21,7 @@ function ensure() {
   if (!AC) return null;
   try {
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = 1; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination);
     sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
     musicBus = ctx.createGain(); musicBus.gain.value = vol.music; musicBus.connect(master);
   } catch (_) { ctx = null; }
@@ -37,11 +43,11 @@ function yukle() {
       .then(list => { tampon[ad] = list; }).catch(() => {});
   }
 }
-function calDosya(name, t) {
+function calDosya(name, t, pitch = 1) {
   const list = tampon[name]; if (!list) return false;
   const src = ctx.createBufferSource(), g = ctx.createGain();
   src.buffer = list[Math.floor(Math.random() * list.length)];
-  src.playbackRate.value = 0.96 + Math.random() * 0.08;   // her seferinde hafif farklı
+  src.playbackRate.value = Math.max(0.5, Math.min(2.0, pitch * (0.97 + Math.random() * 0.06)));   // her seferinde hafif farklı
   g.gain.value = KAZANC[name] ?? 0.8;
   src.connect(g); g.connect(sfxBus); src.start(t);
   return true;
@@ -90,9 +96,9 @@ function noise(t, dur, { gain = 0.2, type = 'bandpass', freq = 1000, to = null, 
 }
 
 const EFEKT = {
-  jump(t) { tone(330, t, 0.16, { type: 'square', gain: 0.12, to: 760, lp: 2200 }); },
+  jump(t, p = 1) { tone(330 * p, t, 0.16, { type: 'square', gain: 0.12, to: 760 * p, lp: 2200 }); },
   land(t) { tone(140, t, 0.08, { type: 'sine', gain: 0.3, to: 70 }); noise(t, 0.08, { gain: 0.06, type: 'lowpass', freq: 500 }); },
-  coin(t) { tone(988, t, 0.06, { type: 'square', gain: 0.1, lp: 4000 }); tone(1319, t + 0.07, 0.22, { type: 'square', gain: 0.1, lp: 4000 }); },
+  coin(t, p = 1) { tone(988 * p, t, 0.06, { type: 'triangle', gain: 0.14, lp: 4200 }); tone(1319 * p, t + 0.06, 0.2, { type: 'triangle', gain: 0.14, lp: 4200 }); },
   star(t) {
     [72, 76, 79, 84, 88, 91].forEach((m, i) => tone(mtof(m), t + i * 0.07, 0.18, { type: 'triangle', gain: 0.2 }));
     tone(mtof(96), t + 0.45, 0.5, { type: 'sine', gain: 0.12, vibrato: 8 });
@@ -100,7 +106,7 @@ const EFEKT = {
   },
   yes(t) { [72, 76, 79].forEach((m, i) => tone(mtof(m), t + i * 0.1, i === 2 ? 0.35 : 0.1, { type: 'triangle', gain: 0.22 })); },
   no(t) { tone(330, t, 0.28, { type: 'sine', gain: 0.18, to: 220, vibrato: 6 }); },
-  pop(t) { tone(560, t, 0.06, { type: 'sine', gain: 0.25, to: 980 }); },
+  pop(t, p = 1) { tone(560 * p, t, 0.06, { type: 'sine', gain: 0.25, to: 980 * p }); },
   step(t) { noise(t, 0.04, { gain: 0.05, type: 'lowpass', freq: 700 }); },
   splash(t) {
     noise(t, 0.6, { gain: 0.25, type: 'bandpass', freq: 1500, to: 300, q: 0.7 });
@@ -112,6 +118,31 @@ const EFEKT = {
   },
   whoosh(t) { noise(t, 0.35, { gain: 0.16, type: 'bandpass', freq: 400, to: 2400, q: 1.2 }); },
   bounce(t) { tone(160, t, 0.35, { type: 'sine', gain: 0.3, to: 620, vibrato: 25 }); },
+  smash(t) {
+    tone(180, t, 0.14, { type: 'triangle', gain: 0.34, to: 55 });
+    noise(t, 0.22, { gain: 0.28, type: 'bandpass', freq: 950, to: 280, q: 0.8 });
+    tone(660, t + 0.06, 0.12, { type: 'sine', gain: 0.16, to: 1120 });
+  },
+  dash(t) {
+    noise(t, 0.22, { gain: 0.18, type: 'bandpass', freq: 500, to: 2800, q: 1.4 });
+    tone(260, t, 0.16, { type: 'sine', gain: 0.22, to: 720 });
+  },
+  tada(t) {
+    [72, 76, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.065, i === 3 ? 0.42 : 0.14, { type: 'triangle', gain: 0.22 }));
+    tone(mtof(96), t + 0.26, 0.45, { type: 'sine', gain: 0.12, vibrato: 6 });
+  },
+  meow(t) {
+    tone(520, t, 0.14, { type: 'triangle', gain: 0.14, to: 820, lp: 2400 });
+    tone(820, t + 0.14, 0.2, { type: 'triangle', gain: 0.12, to: 440, lp: 2200 });
+  },
+  seagull(t) {
+    tone(1200, t, 0.12, { type: 'sine', gain: 0.08, to: 1750 });
+    tone(1650, t + 0.15, 0.14, { type: 'sine', gain: 0.07, to: 1150 });
+  },
+  horn(t) {
+    tone(146, t, 0.45, { type: 'triangle', gain: 0.18, lp: 900 });
+    tone(220, t, 0.45, { type: 'sine', gain: 0.14 });
+  },
 };
 
 const lastPlay = {};
@@ -141,8 +172,8 @@ const PARCALAR = {
     mel: [0, _, _, 2, 4, _, _, _, 7, _, 4, _, 2, _, _, _, 0, _, _, 2, 4, _, 7, _, 9, _, 7, _, 4, _, _, _],
     bass: [0, _, _, _, _, _, _, _, -5, _, _, _, _, _, _, _, -3, _, _, _, _, _, _, _, -5, _, _, _, _, _, _, _],
   },
-  sahil: {  // akordeon havası
-    bpm: 100, root: 69, bassRoot: 45, lead: 'sawtooth', bassType: 'triangle', leadGain: 0.06, lp: 1600,
+  sahil: {  // yumuşak sahil melodisi
+    bpm: 100, root: 69, bassRoot: 45, lead: 'triangle', bassType: 'triangle', leadGain: 0.08, lp: 1800,
     mel: [0, _, 4, 5, 7, _, 5, 4, 5, _, 4, 2, 0, _, _, _, 2, _, 4, 5, 7, _, 9, 7, 5, 4, 2, 4, 0, _, _, _],
     bass: [0, _, 7, 7, 0, _, 7, 7, 5, _, 12, 12, 7, _, 14, 14, 0, _, 7, 7, 0, _, 7, 7, 5, _, 7, _, 0, _, 7, 7],
   },
@@ -178,8 +209,8 @@ function startScheduler() {
 let wantedMusic = null;
 
 // Bölge müzikleri (OpenGameArt CC0, ses/muzik/*.m4a); yoksa prosedürel parça çalar
-const MUZIK = { baslik: 'baslik', mahalle: 'mahalle', okul: 'okul', cami: 'cami' };
-const MUZIK_KAZANC = { baslik: 0.55, mahalle: 0.5, okul: 0.45, cami: 0.5 };
+const MUZIK = { baslik: 'baslik', mahalle: 'mahalle', okul: 'okul', cami: 'cami', sahil: 'mahalle' };
+const MUZIK_KAZANC = { baslik: 0.55, mahalle: 0.5, okul: 0.45, cami: 0.5, sahil: 0.45 };
 const muzikTampon = {};
 function muzikYukle(name) {
   if (!muzikTampon[name]) {
@@ -205,7 +236,25 @@ function prosedurel(name) {
 }
 
 export const sfx = {
+  isMuted() { return muted; },
+  setMuted(val) {
+    muted = !!val;
+    try {
+      if (new URLSearchParams(location.search).get('sessiz') !== '1') {
+        localStorage.setItem('ayi:sessiz', muted ? '1' : '0');
+      }
+    } catch (_) {}
+    if (master && ctx) {
+      master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.04);
+    }
+    if (!muted) {
+      if (!ctx) sfx.unlock();
+      else { try { ctx.resume?.(); } catch (_) {} }
+      if (wantedMusic && !track) sfx.music(wantedMusic);
+    }
+  },
   unlock() {
+    if (muted) return;
     if (!ensure()) return;
     try {
       ctx.resume?.();
@@ -215,18 +264,19 @@ export const sfx = {
     unlocked = true; yukle();
     if (wantedMusic && !track) sfx.music(wantedMusic);
   },
-  play(name) {
-    if (!ctx || !unlocked || (!EFEKT[name] && !tampon[name])) return;
+  play(name, opts) {
+    if (muted || !ctx || !unlocked || (!EFEKT[name] && !tampon[name])) return;
     try {
       const now = ctx.currentTime;
       if (MIN_GAP[name] && now - (lastPlay[name] || -1) < MIN_GAP[name]) return;
       lastPlay[name] = now;
-      if (!calDosya(name, now + 0.005)) EFEKT[name]?.(now + 0.005);
+      const pitch = opts && typeof opts.pitch === 'number' ? opts.pitch : 1;
+      if (!calDosya(name, now + 0.005, pitch)) EFEKT[name]?.(now + 0.005, pitch);
     } catch (_) {}
   },
   music(name) {
     wantedMusic = name || null;
-    if (!ctx || !unlocked) return;
+    if (muted || !ctx || !unlocked) return;
     if (track && track.name === name) return;
     try {
       const now = ctx.currentTime;
@@ -255,11 +305,12 @@ export const sfx = {
     } catch (_) {}
   },
   ambience(region) {
-    if (!ctx || ctx.state !== 'running' || speaking || track?.name !== region) return;
+    if (muted || !ctx || ctx.state !== 'running' || speaking || track?.name !== region) return;
     const t = ctx.currentTime + 0.02;
     const dest = track.bus;
     if (region === 'sahil') {
-      noise(t, 2.6, { gain: 0.16, type: 'lowpass', freq: 1200, to: 370, attack: 0.85, dest });
+      noise(t, 2.6, { gain: 0.14, type: 'lowpass', freq: 1200, to: 370, attack: 0.85, dest });
+      if (Math.random() < 0.45) EFEKT.seagull(t + 0.4);
     } else if (region === 'mahalle' || region === 'cami') {
       const pitch = 1550 + Math.random() * 260;
       tone(pitch, t, 0.13, { type: 'sine', gain: 0.035, to: pitch * 1.35, attack: 0.035, dest });

@@ -610,6 +610,36 @@ export function crate(s = 1.2, color = '#c8894b') {
   return g;
 }
 
+export function smashCrate(s = 1.15) {
+  const g = new THREE.Group();
+  edge(mesh(new THREE.BoxGeometry(s, s, s), '#d99142', 0, s / 2, 0, g), 0.03);
+  const frame = toon('#ffb300', { emissive: '#5a3800' });
+  for (const y of [0.08, s - 0.08]) {
+    for (const z of [-1, 1]) mesh(new THREE.BoxGeometry(s + 0.04, 0.12, 0.1), frame, 0, y, z * s / 2, g);
+    for (const x of [-1, 1]) mesh(new THREE.BoxGeometry(0.1, 0.12, s + 0.04), frame, x * s / 2, y, 0, g);
+  }
+  const starDot = toon('#fff59d', { emissive: '#806000' });
+  for (const [x, z, ry] of [[0, s / 2 + 0.02, 0], [0, -s / 2 - 0.02, 0], [s / 2 + 0.02, 0, Math.PI / 2], [-s / 2 - 0.02, 0, Math.PI / 2]]) {
+    const m = mesh(new THREE.BoxGeometry(0.28, 0.28, 0.04), starDot, x, s / 2, z, g);
+    m.rotation.y = ry; m.rotation.z = Math.PI / 4;
+  }
+  return g;
+}
+
+export function bouncyMushroom(color = '#ff5252') {
+  const g = new THREE.Group();
+  edge(mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.55, 12), '#fff3e0', 0, 0.275, 0, g), 0.03);
+  const cap = new THREE.Group(); cap.position.set(0, 0.52, 0); g.add(cap);
+  const dome = new THREE.SphereGeometry(0.95, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+  const m = mesh(dome, color, 0, 0, 0, cap); m.scale.set(1, 0.52, 1); edge(m, 0.035);
+  mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.06, 18), '#fff8e1', 0, 0, 0, cap);
+  for (const [x, y, z] of [[0, 0.44, 0], [0.46, 0.3, 0.35], [-0.48, 0.28, 0.3], [0.35, 0.28, -0.45], [-0.38, 0.32, -0.4]]) {
+    mesh(new THREE.SphereGeometry(0.15, 8, 6), '#ffffff', x, y, z, cap).scale.set(1, 0.6, 1);
+  }
+  g.userData.cap = cap;
+  return g;
+}
+
 export function cloud() {
   const g = new THREE.Group();
   const m = new THREE.MeshBasicMaterial({ color: '#ffffff' });

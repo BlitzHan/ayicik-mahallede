@@ -725,6 +725,13 @@ function sayimlariGuncelle() {
     const n = new Set([...sayfa.querySelectorAll('.ap-ses-satir[data-klip="1"]')].map((x) => x.dataset.key)).size;
     top.textContent = n ? `${n} cümlede sizin sesiniz var.` : 'Henüz kendi sesinizle kayıt yok.';
   }
+  const hizliEl = sayfa.querySelector('.ap-hizli-sayim');
+  if (hizliEl) {
+    const g = sayfa.querySelector('details.ap-grup[data-grup="genel"]');
+    const k = g ? g.querySelectorAll('.ap-ses-satir[data-klip="1"]').length : 0;
+    const t = g ? g.querySelectorAll('.ap-ses-satir').length : SABIT_SATIRLAR.length;
+    hizliEl.textContent = `${Math.min(k, t)}/${t} kaydedildi`;
+  }
 }
 
 function grup(id, yazi, icerik, varsayilanAcik = false) {
@@ -750,7 +757,15 @@ async function sesimCiz(s) {
   s.append(h('p', { class: 'ap-soluk ap-kucuk' }, '▶ dinle · ⏺ kaydet (en çok 10 sn) · 📁 ses dosyası seç · 🗑 kendi sesini sil · ✏️ cümleyi değiştir'));
 
   const ara = girdi('', { type: 'search', placeholder: 'Cümle ara…', 'aria-label': 'Cümle ara', class: 'ap-girdi ap-ara' });
-  s.append(ara, h('p', { class: 'ap-soluk ap-kucuk ap-sayim' }));
+  const topSayim = h('p', { class: 'ap-soluk ap-kucuk ap-sayim' });
+  const hizliSayi = SABIT_SATIRLAR.filter(x => klipler.has(x.key)).length;
+  const hizliKart = h('div', { class: 'ap-kart ap-hizli-ses' },
+    h('div', { class: 'ap-satir ap-arasi ap-sar' },
+      h('strong', {}, '⚡ 1 Dakikada Hızlı Ses Paketi'),
+      h('span', { class: 'ap-rozet ap-hizli-sayim' }, `${hizliSayi}/${SABIT_SATIRLAR.length} kaydedildi`)),
+    h('p', { class: 'ap-soluk ap-kucuk' },
+      'Çocuğunuzun kendi anne/baba sesini duyması için sadece aşağıdaki "Karşılama ve övgüler" satırlarını kaydetmeniz yeterli!'));
+  s.append(hizliKart, ara, topSayim);
 
   // 1) Karşılama ve övgüler
   const genel = [];

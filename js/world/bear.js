@@ -161,8 +161,11 @@ function shirtTexture(img) {
 }
 
 export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, olcek = 1, npc = false } = {}) {
-  const fur = toon(kurk);
-  const light = toon(new THREE.Color(kurk).lerp(new THREE.Color('#ffe7c4'), 0.6));
+  const fur = npc ? toon(kurk) : toon(kurk).clone();
+  const lightCol = new THREE.Color(kurk).lerp(new THREE.Color('#ffe7c4'), 0.6);
+  const light = npc ? toon(lightCol) : toon(lightCol).clone();
+  const earFur = npc ? fur : fur.clone();
+  const limbFur = npc ? fur : fur.clone();
   const dark = toon('#2b1a10');
   const noseMat = toon('#15100d');
   const pupilMat = toon('#120c0a');
@@ -191,16 +194,22 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
   const mouth = part(SPS, inMouth, 0.06, 0.01, 0.03, 0, -0.15, 0.495, head);   // açık ağız (konuşurken)
   mouth.visible = false; mouth.userData.keep = true;                      // collapse'ta canlı kalır
 
-  const ears = [], gaze = [], lidP = [], lids = [], browP = [];
+  const ears = [], gaze = [], lidP = [], lids = [], browP = [], pandaPatches = [];
   for (const s of [-1, 1]) {
     const ear = new THREE.Group(); ear.position.set(s * 0.36, 0.34, -0.04);
     ear.rotation.set(0, s * 0.3, -s * 0.25); head.add(ear);
-    outlined(SPM, SPS, fur, 0.17, 0.17, 0.09, 0, 0, 0, ear);
+    outlined(SPM, SPS, earFur, 0.17, 0.17, 0.09, 0, 0, 0, ear);
     part(SPS, light, 0.105, 0.105, 0.05, 0, -0.005, 0.05, ear);          // iç kulak
     ears.push(ear);
 
     // Göz: akı + göz bebeği + iki parıltı + üstten kapanan kapak
     const eg = new THREE.Group(); eg.position.set(s * 0.19, 0.07, 0.38); eg.rotation.y = s * 0.3; head.add(eg);
+    if (!npc) {
+      const pp = part(SPM, noseMat, 0.125, 0.15, 0.04, 0, -0.01, -0.01, eg);
+      pp.rotation.z = s * -0.22;
+      pp.visible = false;
+      pandaPatches.push(pp);
+    }
     part(SPM, WHITE, 0.095, 0.115, 0.05, 0, 0, 0.005, eg);
     const gz = new THREE.Group(); eg.add(gz);
     part(SPS, pupilMat, 0.062, 0.08, 0.03, 0, -0.005, 0.04, gz);
@@ -226,11 +235,11 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
   const limbs = {};
   for (const s of [-1, 1]) {
     const arm = new THREE.Group(); arm.position.set(s * 0.43, 0.82, 0.02); arm.rotation.z = s * 0.12; body.add(arm);
-    part(ARM, fur, 1, 1, 1, 0, -0.17, 0, arm);
+    part(ARM, limbFur, 1, 1, 1, 0, -0.17, 0, arm);
     hull(ARM, 1.18, 1.18, 1.18, 0, -0.17, 0, arm);
     part(SPS, light, 0.08, 0.05, 0.07, 0, -0.36, 0.06, arm);             // pati içi
     const leg = new THREE.Group(); leg.position.set(s * 0.2, LEG_Y, 0.02); body.add(leg);
-    part(LEG, fur, 1, 1, 1, 0, -0.14, 0.03, leg);
+    part(LEG, limbFur, 1, 1, 1, 0, -0.14, 0.03, leg);
     hull(LEG, 1.17, 1.17, 1.17, 0, -0.14, 0.03, leg);
     part(SPS, light, 0.11, 0.035, 0.14, 0, -0.32, 0.07, leg);            // pati altı
     limbs[s < 0 ? 'armL' : 'armR'] = arm;
@@ -244,8 +253,10 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
   const scarfTail = part(SPM, scarfMat, 0.075, 0.19, 0.04, 0, -0.17, 0.075, scarfP);
   if (npc) { scarf.visible = false; scarfTail.visible = false; }
 
-  // ---- Kostüm yuvası ----
+  // ---- Kostüm, gözlük ve sırt aksesuarı yuvaları ----
   const hat = new THREE.Group(); hat.position.set(0, 0.38, 0); head.add(hat);
+  const glasses = new THREE.Group(); glasses.position.set(0, 0.07, 0.43); head.add(glasses);
+  const back = new THREE.Group(); back.position.set(0, 0.72, -0.38); body.add(back);
 
   // Yumuşak yuvarlak gölge
   const shadow = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT);
@@ -260,9 +271,11 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
   let sm = 0, air = 0, airUp = 0, talk = 0, lean = 0;      // yumuşatılmış değerler
   let sq = 0, sqv = 0;                                      // ezilme/uzama yayı (+ ezilme, - uzama)
   let blinkIn = 1 + Math.random() * 3.5, blinkT = -1;
+  let flipT = 0, celebT = 0;
 
   function setCostume(name) {
     hat.clear();
+    hat.userData.spinProp = null;
     if (!name) return;
     if (name === 'fes') {
       const g = geo('fes', () => new THREE.CylinderGeometry(0.17, 0.21, 0.26, 18));
@@ -282,6 +295,25 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
       const c = toon(renk);
       outlined(SPM, SPM, c, 0.34, 0.2, 0.33, 0, -0.03, 0, hat);            // kasket kubbesi
       part(SPM, c, 0.24, 0.025, 0.2, 0, -0.07, 0.3, hat);                  // siperlik
+    } else if (name === 'pervane') {
+      const c = toon('#1e88e5');
+      outlined(DOME, DOME, c, 0.34, 0.22, 0.33, 0, -0.05, 0, hat);
+      part(SPM, toon('#fdd835'), 0.24, 0.025, 0.2, 0, -0.06, 0.3, hat);
+      part(SPS, toon('#e53935'), 0.04, 0.08, 0.04, 0, 0.19, 0, hat);
+      const prop = new THREE.Group(); prop.position.set(0, 0.24, 0); hat.add(prop);
+      const bladeGeo = geo('propBlade', () => new THREE.BoxGeometry(0.56, 0.025, 0.09));
+      part(bladeGeo, toon('#ffca28'), 1, 1, 1, 0, 0, 0, prop);
+      part(bladeGeo, toon('#e53935'), 1, 1, 1, 0, 0, 0, prop).rotation.y = Math.PI / 2;
+      hat.userData.spinProp = prop;
+    } else if (name === 'kulaklik') {
+      const band = geo('band', () => new THREE.TorusGeometry(0.46, 0.045, 8, 24, Math.PI));
+      part(band, toon('#29b6f6'), 1, 1, 1, 0, -0.34, 0, hat);
+      const cup = geo('cup', () => new THREE.CylinderGeometry(0.16, 0.16, 0.1, 14));
+      cup.rotateZ(Math.PI / 2);
+      for (const s of [-1, 1]) {
+        part(cup, toon('#ff7043'), 1, 1, 1, s * 0.49, -0.32, 0, hat);
+        part(cup, dark, 1.08, 0.65, 1.08, s * 0.45, -0.32, 0, hat);
+      }
     } else if (name === 'cicek') {
       const fl = new THREE.Group(); fl.position.set(0.19, 0.04, 0.06); fl.rotation.z = -0.45; hat.add(fl);
       const pink = toon('#ff80ab');
@@ -290,6 +322,27 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
         part(SPS, pink, 0.06, 0.028, 0.06, Math.sin(a) * 0.085, 0, Math.cos(a) * 0.085, fl);
       }
       part(SPS, toon('#ffeb3b'), 0.05, 0.04, 0.05, 0, 0.012, 0, fl);
+    } else if (name === 'korsan') {
+      const brim = geo('pirateBrim', () => new THREE.CylinderGeometry(0.42, 0.42, 0.05, 3));
+      part(brim, toon('#263238'), 1, 1, 1, 0, 0.01, 0.04, hat);
+      hull(brim, 1.06, 1.15, 1.06, 0, 0.01, 0.04, hat);
+      outlined(DOME, DOME, toon('#37474f'), 0.3, 0.2, 0.28, 0, 0.02, 0, hat);
+      part(SPS, WHITE, 0.075, 0.075, 0.03, 0, 0.12, 0.23, hat);
+    } else if (name === 'sihirbaz') {
+      const brim = geo('wizBrim', () => new THREE.CylinderGeometry(0.46, 0.46, 0.04, 20));
+      part(brim, toon('#5e35b1'), 1, 1, 1, 0, -0.02, 0, hat);
+      const cone = geo('wizCone', () => new THREE.ConeGeometry(0.28, 0.56, 16));
+      part(cone, toon('#5e35b1'), 1, 1, 1, 0, 0.26, 0, hat);
+      hull(cone, 1.06, 1.04, 1.06, 0, 0.26, 0, hat);
+      part(geo('wizBand', () => new THREE.CylinderGeometry(0.26, 0.27, 0.06, 16)), toon('#ffd54f'), 1, 1, 1, 0, 0.03, 0, hat);
+      part(SPS, toon('#ffd54f', { emissive: '#553300' }), 0.06, 0.06, 0.03, 0, 0.22, 0.17, hat);
+    } else if (name === 'astronot') {
+      const glassMat = new THREE.MeshBasicMaterial({ color: '#b3e5fc', transparent: true, opacity: 0.38, depthWrite: false });
+      const bubble = part(SPH, glassMat, 0.6, 0.56, 0.58, 0, -0.36, 0.02, hat);
+      bubble.renderOrder = 4;
+      part(geo('astroRing', () => new THREE.TorusGeometry(0.42, 0.04, 8, 24)), WHITE, 1, 1, 1, 0, -0.68, 0, hat).rotation.x = Math.PI / 2;
+      part(SPS, toon('#ff7043'), 0.03, 0.12, 0.03, 0.26, 0.18, 0, hat);
+      part(SPS, toon('#ffd54f', { emissive: '#664400' }), 0.055, 0.055, 0.055, 0.26, 0.27, 0, hat);
     } else if (name === 'kask') {
       outlined(DOME, DOME, toon('#43a047'), 0.44, 0.28, 0.42, 0, -0.08, 0, hat);
       part(SPS, WHITE, 0.07, 0.045, 0.02, 0, 0.02, 0.385, hat);            // kask işareti
@@ -297,6 +350,106 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     hat.traverse(o => { if (o.isMesh) o.castShadow = false; });
   }
   setCostume(kostum);
+
+  function setGlasses(name) {
+    glasses.clear();
+    if (!name || npc) return;
+    if (name === 'gunes') {
+      const frame = dark;
+      const lens = toon('#1a237e', { emissive: '#0d1440' });
+      const gl = geo('lensSq', () => new THREE.BoxGeometry(0.16, 0.11, 0.03));
+      for (const s of [-1, 1]) {
+        part(gl, frame, 1.12, 1.15, 0.8, s * 0.17, 0, 0, glasses);
+        part(gl, lens, 0.94, 0.92, 1.1, s * 0.17, 0, 0.006, glasses);
+      }
+      part(geo('bridge', () => new THREE.BoxGeometry(0.1, 0.03, 0.03)), frame, 1, 1, 1, 0, 0.02, 0, glasses);
+    } else if (name === 'yuvarlak') {
+      const gold = toon('#ffca28');
+      const ring = geo('ringGl', () => new THREE.TorusGeometry(0.095, 0.018, 6, 16));
+      for (const s of [-1, 1]) part(ring, gold, 1, 1, 1, s * 0.17, 0, 0.01, glasses);
+      part(geo('bridge', () => new THREE.BoxGeometry(0.1, 0.03, 0.03)), gold, 1, 1, 1, 0, 0.01, 0.01, glasses);
+    } else if (name === 'yildiz') {
+      const starCol = toon('#ffca28', { emissive: '#664400' });
+      const starLens = geo('starGl', () => new THREE.CylinderGeometry(0.11, 0.11, 0.03, 5));
+      starLens.rotateX(Math.PI / 2);
+      for (const s of [-1, 1]) part(starLens, starCol, 1, 1, 1, s * 0.175, 0, 0.01, glasses);
+      part(geo('bridge', () => new THREE.BoxGeometry(0.1, 0.03, 0.03)), toon('#ec407a'), 1, 1, 1, 0, 0.01, 0.01, glasses);
+    } else if (name === 'maske') {
+      const maskMat = toon('#e53935');
+      part(geo('maskBand', () => new THREE.BoxGeometry(0.54, 0.16, 0.06)), maskMat, 1, 1, 1, 0, 0.01, -0.01, glasses);
+      const hole = geo('maskEye', () => new THREE.SphereGeometry(0.06, 10, 8));
+      for (const s of [-1, 1]) part(hole, WHITE, 1.15, 0.85, 0.4, s * 0.17, 0.01, 0.02, glasses);
+    }
+    glasses.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  }
+
+  function setBack(name) {
+    back.clear();
+    back.userData.cape = null;
+    back.userData.wings = null;
+    back.userData.flames = null;
+    if (!name || npc) return;
+    if (name === 'canta') {
+      const bag = geo('bag', () => new THREE.BoxGeometry(0.46, 0.48, 0.24));
+      part(bag, toon('#ff7043'), 1, 1, 1, 0, -0.06, -0.08, back);
+      hull(bag, 1.08, 1.08, 1.12, 0, -0.06, -0.08, back);
+      part(geo('pocket', () => new THREE.BoxGeometry(0.32, 0.2, 0.08)), toon('#ffca28'), 1, 1, 1, 0, -0.14, -0.22, back);
+    } else if (name === 'pelerin') {
+      const pivot = new THREE.Group(); pivot.position.set(0, 0.14, 0.04); back.add(pivot);
+      const capeGeo = geo('cape', () => new THREE.BoxGeometry(0.68, 0.72, 0.04));
+      part(capeGeo, toon('#e53935', { side: THREE.DoubleSide }), 1, 1, 1, 0, -0.36, -0.04, pivot);
+      part(geo('capeTrim', () => new THREE.BoxGeometry(0.68, 0.07, 0.05)), toon('#ffca28'), 1, 1, 1, 0, -0.7, -0.04, pivot);
+      pivot.rotation.x = 0.22;
+      back.userData.cape = pivot;
+    } else if (name === 'kanat') {
+      const wings = [];
+      const wMat = new THREE.MeshToonMaterial({ color: '#e1f5fe', gradientMap: gradient, transparent: true, opacity: 0.88, side: THREE.DoubleSide });
+      const wGeo = geo('wing', () => new THREE.SphereGeometry(1, 12, 8));
+      for (const s of [-1, 1]) {
+        const wg = new THREE.Group(); wg.position.set(s * 0.14, 0.02, 0); back.add(wg);
+        part(wGeo, wMat, 0.28, 0.16, 0.03, s * 0.24, 0.08, -0.06, wg).rotation.z = s * 0.35;
+        part(wGeo, wMat, 0.2, 0.12, 0.03, s * 0.18, -0.1, -0.06, wg).rotation.z = -s * 0.25;
+        wings.push(wg);
+      }
+      back.userData.wings = wings;
+    } else if (name === 'roket') {
+      const tank = geo('rocketTank', () => new THREE.CylinderGeometry(0.11, 0.11, 0.44, 12));
+      const cone = geo('rocketCone', () => new THREE.ConeGeometry(0.11, 0.14, 12));
+      const flameGeo = geo('flame', () => new THREE.ConeGeometry(0.08, 0.22, 8));
+      flameGeo.rotateX(Math.PI);
+      const flames = [];
+      for (const s of [-1, 1]) {
+        part(tank, WHITE, 1, 1, 1, s * 0.14, -0.04, -0.06, back);
+        hull(tank, 1.15, 1.05, 1.15, s * 0.14, -0.04, -0.06, back);
+        part(cone, toon('#e53935'), 1, 1, 1, s * 0.14, 0.25, -0.06, back);
+        const fl = part(flameGeo, toon('#ff9800', { emissive: '#ff5722' }), 1, 1, 1, s * 0.14, -0.34, -0.06, back);
+        flames.push(fl);
+      }
+      back.userData.flames = flames;
+    }
+    back.traverse(o => { if (o.isMesh) o.castShadow = false; });
+  }
+
+  function setFur(idOrHex) {
+    if (npc) return;
+    const isPanda = idOrHex === 'panda';
+    const hex = idOrHex === 'klasik' ? '#a0622d'
+      : idOrHex === 'kutup' ? '#eef6ff'
+      : idOrHex === 'panda' ? '#f5f5f5'
+      : idOrHex === 'mavi' ? '#3b9eff'
+      : idOrHex === 'pembe' ? '#f06292'
+      : idOrHex === 'altin' ? '#f4b41a'
+      : (typeof idOrHex === 'string' && idOrHex.startsWith('#') ? idOrHex : '#a0622d');
+    const c = new THREE.Color(hex);
+    fur.color.copy(c);
+    light.color.copy(c).lerp(new THREE.Color(idOrHex === 'kutup' ? '#ffffff' : '#ffe7c4'), 0.55);
+    const darkFur = new THREE.Color('#232023');
+    earFur.color.copy(isPanda ? darkFur : c);
+    limbFur.color.copy(isPanda ? darkFur : c);
+    for (const pp of pandaPatches) pp.visible = isPanda;
+  }
+
+  function triggerCelebrate() { celebT = 0.78; }
 
   function setScarf(color) { scarfMat.color.set(color); }
 
@@ -384,17 +537,23 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     // Ezilme / uzama: iniş ezer, zıplama uzatır, havada hıza göre uzar; yay hafif geri tepme verir
     if (s.landed) { sq = 1; sqv = 0; }
     if (s.jumped) { sq = -0.9; sqv = 0; }
+    if (s.doubleJumped) { flipT = 0.42; }
+    if (flipT > 0) flipT = Math.max(0, flipT - dt);
+    if (celebT > 0) celebT = Math.max(0, celebT - dt);
+    const dashing = !!s.dashing;
     sqv += (-190 * sq - 15 * sqv) * dt; sq += sqv * dt;
     const q = sq - air * Math.min(1, Math.abs(vy) / 10) * (vy > 0 ? 0.55 : 0.3);
     const sk = q > 0 ? q * 0.26 : q * 0.22;
     const br = Math.sin(t * 2.3);                           // nefes
     const breath = br * 0.014 * idle;
 
-    // Gövde: yürürken zıplama, yalpalama, öne eğilme; dururken nefes
-    lean += ((grounded ? sm * 0.13 : 0.05) - lean) * k(10);
-    body.position.y = Math.abs(Math.sin(phase)) * 0.075 * sm * g;
-    body.rotation.x = lean;
-    body.rotation.z = Math.sin(phase) * 0.05 * sm * g;
+    // Gövde: yürürken zıplama, yalpalama, öne eğilme; takla ve atılma (dash)
+    const celebHop = celebT > 0 ? Math.abs(Math.sin((1 - celebT / 0.78) * Math.PI * 2)) * 0.45 : 0;
+    const flipAngle = flipT > 0 ? (1 - flipT / 0.42) * Math.PI * 2 : 0;
+    lean += ((dashing ? 0.62 : grounded ? sm * 0.13 : 0.05) - lean) * k(12);
+    body.position.y = Math.abs(Math.sin(phase)) * 0.075 * sm * g + celebHop;
+    body.rotation.x = lean + flipAngle;
+    body.rotation.z = Math.sin(phase) * 0.05 * sm * g + (celebT > 0 ? Math.sin(t * 20) * 0.12 : 0);
     body.scale.set(1 + sk * 0.55 - breath * 0.4, 1 - sk + breath, 1 + sk * 0.55 - breath * 0.4);
 
     // Bacaklar: yürüyüş salınımı, ayak kalkışı; havada toplu
@@ -404,19 +563,33 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     limbs.legL.position.y = LEG_Y + Math.max(0, -Math.cos(phase)) * 0.05 * sm * g;
     limbs.legR.position.y = LEG_Y + Math.max(0, Math.cos(phase)) * 0.05 * sm * g;
 
-    // Kollar: ters salınım, havada yukarı, konuşurken küçük jest
+    // Kollar: ters salınım, havada/kutlamada yukarı, atılmada geriye, konuşurken küçük jest
     const asw = Math.sin(phase) * 0.75 * sm * g;
-    const up = 0.12 + 2.33 * airUp;
-    limbs.armL.rotation.x = -asw;
-    limbs.armR.rotation.x = asw;
+    const celebArm = celebT > 0 ? 2.4 : 0;
+    const up = Math.max(0.12 + 2.33 * airUp, celebArm);
+    limbs.armL.rotation.x = dashing ? 0.9 : -asw;
+    limbs.armR.rotation.x = dashing ? 0.9 : asw;
     limbs.armL.rotation.z = -up;
     limbs.armR.rotation.z = up + talk * g * (0.3 + Math.sin(t * 5) * 0.15);
 
     // Kafa: yürürken hafif sallanma, dururken etrafa bakınma, konuşurken sallanma, havada yukarı bakış
     head.position.y = HEAD_Y + br * 0.006 * idle + Math.abs(Math.sin(phase + 0.5)) * 0.015 * sm * g;
     head.rotation.z = Math.sin(phase + 0.8) * 0.05 * sm + idle * (Math.sin(t * 1.3) * 0.03 + Math.sin(t * 0.47) * 0.02) + talk * Math.sin(t * 9) * 0.07;
-    head.rotation.x = Math.sin(phase * 2) * 0.025 * sm + talk * Math.sin(t * 11) * 0.05 + air * (vy > 0 ? -0.15 : 0.1);
+    head.rotation.x = Math.sin(phase * 2) * 0.025 * sm + talk * Math.sin(t * 11) * 0.05 + air * (vy > 0 ? -0.15 : 0.1) + (dashing ? -0.45 : 0);
     head.rotation.y = (Math.sin(t * 0.6) * 0.1 + Math.sin(t * 1.1 + 1) * 0.05) * idle * (1 - talk * 0.6) * g;
+
+    // Aksesuar animasyonları (pervane, pelerin, kanat, roket)
+    if (hat.userData.spinProp) hat.userData.spinProp.rotation.y += dt * (8 + sm * 10 + air * 8);
+    if (back.userData.cape) back.userData.cape.rotation.x = 0.18 + sm * 0.55 + air * 0.35 + (dashing ? 0.6 : 0) + Math.sin(t * 10) * 0.08 * (sm + air);
+    if (back.userData.wings) {
+      const fl = 0.25 + Math.sin(t * (14 + air * 14)) * (0.2 + air * 0.28 + sm * 0.12);
+      back.userData.wings[0].rotation.y = fl;
+      back.userData.wings[1].rotation.y = -fl;
+    }
+    if (back.userData.flames) {
+      const sc = 0.75 + (sm + air + (dashing ? 1 : 0)) * 0.45 + Math.sin(t * 32) * 0.2;
+      for (const fl of back.userData.flames) { fl.scale.set(1, sc, 1); fl.visible = sm > 0.05 || air > 0.1 || dashing || celebT > 0; }
+    }
 
     // Kulaklar: yürürken çırpınır, havada geriye/aşağı yatar
     for (let i = 0; i < 2; i++) {
@@ -456,7 +629,7 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     mouth.scale.set(0.05 + 0.025 * mo, 0.004 + 0.06 * mo, 0.03);
   }
 
-  return { group, body, head, shadow, animate, setCostume, setScarf, setShirt };
+  return { group, body, head, shadow, animate, setCostume, setGlasses, setBack, setFur, setScarf, setShirt, triggerCelebrate };
 }
 
 const VC_MAT = new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: gradient });

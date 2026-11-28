@@ -7,8 +7,8 @@ const STEP = 0.45;        // bu kadar yükseklik basamak sayılır, duvar değil
 // Değerler SBA 13.0.8 metadata'sından okunan sabitlere göre (rea analizi, 05-rea-analiz.md):
 // hız 9, zıplama kuvveti 10.355, yerçekimi 25, coyote 0.15, tampon 0.15. Hız 4-5 yaş için düşürüldü.
 export const TUNING = {
-  speed: 7.2,             // m/s (SBA: 9)
-  accel: 30, decel: 26, airAccel: 14,
+  speed: 8.0,             // m/s (4-5 yaş için akıcı)
+  accel: 32, decel: 26, airAccel: 15,
   gravity: -25,           // SBA: 25
   jumpV: 10.36,           // SBA: 10.355 → ~2.14 m
   doubleJumpV: 9.6,
@@ -22,7 +22,9 @@ export function createBody(x, y, z) {
   return {
     pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 },
     grounded: false, groundCollider: null, coyote: 0, buffer: 0, jumps: 0,
-    landed: false, jumped: false, bounced: false, facing: 0,
+    landed: false, jumped: false, doubleJumped: false, bounced: false,
+    dashTimer: 0, dashCd: 0, dashing: false, dashStarted: false, hitCollider: null,
+    facing: 0,
   };
 }
 
@@ -82,7 +84,8 @@ export function groundHeightAt(colliders, x, z, maxY, r = 0.2) {
 
 export function stepBody(b, input, camYaw, colliders, dt) {
   const T = TUNING;
-  b.landed = b.jumped = b.bounced = false;
+  b.landed = b.jumped = b.doubleJumped = b.bounced = b.dashStarted = false;
+  b.hitCollider = null;
 
   // Hareket eden zemin bizi taşır.
   if (b.grounded && b.groundCollider?.delta) {
@@ -98,13 +101,30 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   const wx = mx * cos - my * sin;
   const wz = -mx * sin - my * cos;
   const mag = Math.min(1, Math.hypot(mx, my));
-  const tx = wx * T.speed, tz = wz * T.speed;
-  const a = b.grounded ? (mag > 0.01 ? T.accel : T.decel) : T.airAccel;
-  const ax = tx - b.vel.x, az = tz - b.vel.z;
-  const al = Math.hypot(ax, az), maxA = a * dt;
-  if (al > maxA) { b.vel.x += ax / al * maxA; b.vel.z += az / al * maxA; }
-  else { b.vel.x = tx; b.vel.z = tz; }
   if (mag > 0.05) b.facing = Math.atan2(wx, wz);
+
+  // Atılma / yuvarlanma (dash)
+  b.dashCd = Math.max(0, b.dashCd - dt);
+  if (input.dashPressed && b.dashCd <= 0) {
+    b.dashTimer = 0.28;
+    b.dashCd = 0.55;
+    b.dashStarted = true;
+    if (b.grounded) { b.vel.y = 4.2; b.grounded = false; }
+  }
+  if (b.dashTimer > 0) {
+    b.dashTimer = Math.max(0, b.dashTimer - dt);
+    b.dashing = true;
+    b.vel.x = Math.sin(b.facing) * 15.5;
+    b.vel.z = Math.cos(b.facing) * 15.5;
+  } else {
+    b.dashing = false;
+    const tx = wx * T.speed, tz = wz * T.speed;
+    const a = b.grounded ? (mag > 0.01 ? T.accel : T.decel) : T.airAccel;
+    const ax = tx - b.vel.x, az = tz - b.vel.z;
+    const al = Math.hypot(ax, az), maxA = a * dt;
+    if (al > maxA) { b.vel.x += ax / al * maxA; b.vel.z += az / al * maxA; }
+    else { b.vel.x = tx; b.vel.z = tz; }
+  }
 
   // Zıplama (hoşgörülü: coyote + buffer + çift zıplama).
   if (input.jumpPressed) b.buffer = T.buffer;
@@ -114,7 +134,7 @@ export function stepBody(b, input, camYaw, colliders, dt) {
     if (b.coyote > 0) {
       b.vel.y = T.jumpV; b.jumps = 1; b.coyote = 0; b.buffer = 0; b.grounded = false; b.jumped = true;
     } else if (b.jumps < 2) {
-      b.vel.y = T.doubleJumpV; b.jumps = 2; b.buffer = 0; b.jumped = true;
+      b.vel.y = T.doubleJumpV; b.jumps = 2; b.buffer = 0; b.jumped = true; b.doubleJumped = true;
     }
   }
   // Kısa basış = alçak zıplama
@@ -135,7 +155,9 @@ export function stepBody(b, input, camYaw, colliders, dt) {
       if (t - b.pos.y <= STEP && b.vel.y <= 0.5) continue;      // üstüne çıkabilir
       if (t <= b.pos.y + 0.02) continue;                        // altımızda
       if (bt >= b.pos.y + T.height) continue;                   // üstümüzde
-      if (overlapsXZ(c, b.pos.x, b.pos.z, r)) pushOut(c, b.pos, r);
+      if (overlapsXZ(c, b.pos.x, b.pos.z, r)) {
+        if (pushOut(c, b.pos, r) && c.smash) b.hitCollider = c;
+      }
     }
   }
 

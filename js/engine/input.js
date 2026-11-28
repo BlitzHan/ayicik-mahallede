@@ -7,6 +7,7 @@ export function createInput() {
     move: { x: 0, y: 0 },        // -1..1, y ileri
     jumpPressed: false,          // bu karede basıldı
     jumpHeld: false,
+    dashPressed: false,
     actionPressed: false,
     camDrag: 0,                  // bu karedeki yatay sürükleme (px)
     camDragY: 0,
@@ -17,6 +18,7 @@ export function createInput() {
   const knob = document.getElementById('joystick-top');
   const area = document.getElementById('joystick-alan');
   const jumpBtn = document.getElementById('ziplama');
+  const dashBtn = document.getElementById('dash-dugme');
   const actBtn = document.getElementById('eylem');
   const RADIUS = 55;
 
@@ -63,6 +65,7 @@ export function createInput() {
     btn.addEventListener('pointerleave', up);
   }
   bindButton(jumpBtn, () => { state.jumpPressed = true; state.jumpHeld = true; }, () => { state.jumpHeld = false; });
+  if (dashBtn) bindButton(dashBtn, () => { state.dashPressed = true; });
   bindButton(actBtn, () => { state.actionPressed = true; });
 
   // Kamera: kanvas üzerinde sağ taraf sürükleme.
@@ -93,6 +96,7 @@ export function createInput() {
     keys.add(e.code);
     if (e.code === 'Space') { state.jumpPressed = true; state.jumpHeld = true; e.preventDefault(); }
     if (e.code === 'KeyE' || e.code === 'Enter') state.actionPressed = true;
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') state.dashPressed = true;
   });
   addEventListener('keyup', e => {
     keys.delete(e.code);
@@ -117,13 +121,16 @@ export function createInput() {
   }
 
   function endFrame() {
-    state.jumpPressed = false; state.actionPressed = false;
+    state.jumpPressed = false; state.dashPressed = false; state.actionPressed = false;
     state.camDrag = 0; state.camDragY = 0; state.recenter = false;
   }
 
-  function showAction(icon) {
-    if (icon) { actBtn.textContent = icon; actBtn.hidden = false; }
-    else actBtn.hidden = true;
+  function showAction(icon, label) {
+    if (icon) {
+      actBtn.textContent = icon;
+      actBtn.setAttribute('aria-label', label || 'Etkileşim');
+      actBtn.hidden = false;
+    } else actBtn.hidden = true;
   }
 
   function reset() {

@@ -92,13 +92,17 @@ function oturumAc(def, tur, ctx, kapanis) {
   const ic = el('div', 'bm-ic');
   const sahne = el('div', 'bm-sahne');
   const altyazi = el('div', 'bm-altyazi');
-  const kapatBtn = dugme('bm-btn bm-kapat', '✖', 'Kapat');
+  const ayiDost = el('div', 'bm-ayi');
+  ayiDost.textContent = '🐻';
+  ayiDost.setAttribute('aria-hidden', 'true');
+  const kapatBtn = dugme('bm-btn bm-kapat', '✕', 'Kapat');
   const dinleBtn = dugme('bm-btn bm-dinle', '🔊', 'Soruyu tekrar dinle');
   const konfetiK = el('div', 'bm-konfeti');
   konfetiK.setAttribute('aria-hidden', 'true');
   if (def.soru) altyazi.textContent = String(def.soru); else altyazi.hidden = true;
-  ic.append(sahne, altyazi, kapatBtn, dinleBtn);
+  ic.append(sahne, altyazi, ayiDost, kapatBtn, dinleBtn);
   kok.append(ic, konfetiK);
+  document.body.classList.add('bm-acik');
 
   // Oyunun pencere düzeyindeki dinleyicilerine dokunuş sızmasın (bırakma olayları serbest: joystick takılmasın).
   for (const t of ['pointerdown', 'mousedown', 'touchstart', 'click', 'dblclick']) {
@@ -177,6 +181,7 @@ function oturumAc(def, tur, ctx, kapanis) {
     if (st.bitti || st.cozuldu) return 0;
     st.yanlisSeri++;
     ses.sfx('no');
+    sinifOynat(ayiDost, 'bm-ayi-saskin', 650);
     [].concat(hedefler).forEach(salla);
     kilitliBekle(ses.speak(TEKRAR, { key: 'tekrar' }), kilitMs);
     return st.yanlisSeri;
@@ -195,6 +200,7 @@ function oturumAc(def, tur, ctx, kapanis) {
     st.kilitTam = true;
     ipucuTemizle();
     kok.classList.add('bm-cozuldu');
+    sinifOynat(ayiDost, 'bm-ayi-mutlu', 1000);
     if (hedef) { hedef.classList.add('bm-dogru'); zipla(hedef); }
     ses.sfx('yes');
     const r = hedef ? hedef.getBoundingClientRect() : null;
@@ -299,12 +305,12 @@ function oturumAc(def, tur, ctx, kapanis) {
   function bolgeler() {
     const W = ic.clientWidth, H = ic.clientHeight;
     const B = (kapatBtn.offsetHeight || 88) + 10;
-    const ust = altyazi.hidden ? 4 : Math.min(60, altyazi.offsetHeight + 6);
+    const ust = Math.max(64, altyazi.hidden ? 60 : altyazi.offsetHeight + 36);
     const g = Math.round(Math.max(10, Math.min(24, Math.min(W, H) * 0.04)));
     return {
       W, H, B, ust, g,
       orta: { x: B, y: ust, w: Math.max(0, W - 2 * B), h: Math.max(0, H - ust) },   // düğme sütunları arası
-      alt: { x: 0, y: B, w: W, h: Math.max(0, H - B) },                            // düğmelerin altı, tam genişlik
+      alt: { x: 0, y: Math.max(B, ust + 8), w: W, h: Math.max(0, H - Math.max(B, ust + 8)) }, // düğmelerin altı
     };
   }
   function kutu(sinif) {
@@ -377,6 +383,7 @@ function oturumAc(def, tur, ctx, kapanis) {
     window.removeEventListener('keydown', tus);
     if (cssLink) cssLink.removeEventListener('load', planla);
     kok.classList.add('bm-kapaniyor');
+    document.body.classList.remove('bm-acik');
     // Kök kısa bir süre yerinde kalır: parmağın kalkmasıyla gelen "click" alttaki oyuna düşmesin.
     setTimeout(() => { kok.remove(); ov.birak(); }, 280);
     if (aktif === me) aktif = null;
@@ -388,9 +395,10 @@ function oturumAc(def, tur, ctx, kapanis) {
 
   // — Tür kurulumu —
   const api = {
-    def, ad, hareket, st, kok, ic, sahne,
+    def, ad, hareket, st, kok, ic, sahne, ayiDost,
     speak: (t, o) => ses.speak(t, o),
     sfx: (n) => ses.sfx(n),
+    ayiMutlu: () => sinifOynat(ayiDost, 'bm-ayi-mutlu', 700),
     dokun, kilitle, kilitliBekle, zamanla, basari, yanlis, ipucu, ipucuTemizle, zipla, salla, ucur,
     bolgeler, kutu, yerlestir, konum,
     yerlesim: (f) => yerlesimler.push(f),
@@ -448,14 +456,26 @@ function kurSec(api) {
   });
   const dogrular = kartlar.filter((_, i) => ops[i].dogru);
   let bulunan = 0;
+  let hedefBar = null;
+  if (dogrular.length > 1) {
+    hedefBar = el('div', 'bm-hedef-yildiz');
+    for (let i = 0; i < dogrular.length; i++) hedefBar.append(el('span', 'bm-hy', '☆'));
+    api.ic.append(hedefBar);
+  }
 
   function sec(o, b) {
     if (b.classList.contains('bm-bulundu')) return;
     if (o.dogru) {
       bulunan++;
       b.classList.add('bm-bulundu');
+      if (hedefBar && hedefBar.children[bulunan - 1]) {
+        const y = hedefBar.children[bulunan - 1];
+        y.textContent = '⭐';
+        y.classList.add('dolu');
+      }
       api.ipucuTemizle();
       if (bulunan >= dogrular.length) { api.basari(b, o.ses ? [o.ses] : []); return; }
+      api.ayiMutlu();
       api.sfx('pop');
       api.zipla(b);
       api.kilitliBekle(o.ses ? api.speak(o.ses) : null, 400);
@@ -610,9 +630,9 @@ function kurSirala(api) {
     const b = api.bolgeler();
     const gY = Math.max(b.g, 26);
     const kullan = b.H - b.ust - b.g;
-    const yuvaH = Math.round(kullan * 0.45);
+    const yuvaH = Math.round(kullan * 0.44);
     const yuvaR = { x: b.B, y: b.ust, w: b.W - 2 * b.B, h: yuvaH };
-    const kartR = { x: 0, y: b.ust + yuvaH + b.g, w: b.W, h: kullan - yuvaH };
+    const kartR = { x: 0, y: b.ust + yuvaH + b.g, w: b.W, h: Math.max(0, kullan - yuvaH - b.g) };
     if (kartR.y < b.B) { kartR.x = b.B; kartR.w = b.W - 2 * b.B; }
     const fK = izgaraSigdir(n, kartR, { g: b.g, max: 200, maxSatir: n > 5 ? 2 : 1 });
     const fY = izgaraSigdir(n, yuvaR, { g: gY, max: 170, min: 44, maxSatir: n > 6 ? 2 : 1 });

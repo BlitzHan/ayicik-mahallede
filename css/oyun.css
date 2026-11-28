@@ -28,28 +28,34 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
 /* ---------- Göstergeler ---------- */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
 #yildiz-sayac { pointer-events: auto; }
-#yardim-dugme {
-  position: absolute; top: calc(8px + var(--ust)); right: calc(80px + var(--sag));
-  width: 68px; height: 68px; border-radius: 50%; border: 0; background: #ffd54f;
-  font-size: 36px; box-shadow: var(--golge); pointer-events: auto; touch-action: manipulation;
+.hud-dugme, .kose-dugme {
+  position: absolute; top: calc(10px + var(--ust));
+  width: 56px; height: 56px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .9);
+  font-size: 28px; box-shadow: var(--golge); pointer-events: auto; touch-action: manipulation;
+  display: grid; place-items: center;
 }
-#yardim-dugme:active { transform: scale(.92); }
+.hud-dugme:active, .kose-dugme:active { transform: scale(.92); }
+#ev-dugme { right: calc(12px + var(--sag)); }
+#yardim-dugme { right: calc(78px + var(--sag)); background: #ffd54f; }
+#ses-dugme { right: calc(144px + var(--sag)); }
+#gardrop-dugme { right: calc(210px + var(--sag)); background: #e3f2fd; }
+.bildirim-nokta {
+  position: absolute; top: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #ff6d00; border: 2px solid #fff; animation: nabiz 1.1s ease-in-out infinite;
+}
+.bildirim-nokta[hidden] { display: none; }
+
 .sayac {
   position: absolute; top: calc(10px + var(--ust)); display: flex; align-items: center; gap: 6px;
-  background: rgba(255, 255, 255, .85); border-radius: 999px; padding: 4px 14px 4px 6px;
+  background: rgba(255, 255, 255, .88); border-radius: 999px; padding: 4px 14px 4px 7px;
   font-weight: 800; font-size: 26px; color: #4a3311; box-shadow: var(--golge);
 }
-.sayac .ikon { font-size: 30px; }
+.sayac .ikon { font-size: 28px; line-height: 1; }
+.altin-svg { width: 28px; height: 28px; display: block; flex: none; }
 #altin-sayac { left: calc(12px + var(--sol)); }
-#yildiz-sayac { left: calc(140px + var(--sol)); }
+#yildiz-sayac { left: calc(134px + var(--sol)); }
 .sayac.pop { animation: pop .35s ease-out; }
 @keyframes pop { 50% { transform: scale(1.25); } }
-
-.kose-dugme {
-  position: absolute; top: calc(10px + var(--ust)); right: calc(12px + var(--sag));
-  width: 56px; height: 56px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, .85);
-  font-size: 28px; box-shadow: var(--golge); pointer-events: auto;
-}
 
 /* ---------- Kontroller ---------- */
 #kontroller { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
@@ -65,20 +71,24 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
   position: absolute; left: 50%; top: 50%; width: 62px; height: 62px; margin: -31px 0 0 -31px;
   border-radius: 50%; background: rgba(255, 255, 255, .9); box-shadow: 0 3px 8px rgba(0, 0, 0, .25);
 }
-#ziplama, #eylem {
+#ziplama, #eylem, #dash-dugme {
   position: absolute; border: 0; border-radius: 50%; pointer-events: auto; box-shadow: var(--golge);
   display: grid; place-items: center;
 }
 #ziplama {
-  width: 108px; height: 108px; right: calc(28px + var(--sag)); bottom: calc(28px + var(--alt));
-  background: var(--sari); font-size: 48px;
+  width: 104px; height: 104px; right: calc(24px + var(--sag)); bottom: calc(22px + var(--alt));
+  background: var(--sari); font-size: 46px;
+}
+#dash-dugme {
+  width: 82px; height: 82px; right: calc(142px + var(--sag)); bottom: calc(22px + var(--alt));
+  background: #e1f5fe; font-size: 38px;
 }
 #eylem {
-  width: 92px; height: 92px; right: calc(150px + var(--sag)); bottom: calc(70px + var(--alt));
-  background: #fff; font-size: 44px; animation: nabiz 1s ease-in-out infinite;
+  width: 86px; height: 86px; right: calc(44px + var(--sag)); bottom: calc(140px + var(--alt));
+  background: #fff; font-size: 42px; animation: nabiz 1s ease-in-out infinite;
 }
 #eylem[hidden] { display: none; }
-#ziplama.basili, #eylem.basili { transform: translateY(4px) scale(.95); box-shadow: 0 2px 0 rgba(0, 0, 0, .2); }
+#ziplama.basili, #eylem.basili, #dash-dugme.basili { transform: translateY(4px) scale(.95); box-shadow: 0 2px 0 rgba(0, 0, 0, .2); }
 @keyframes nabiz { 50% { transform: scale(1.1); } }
 
 /* ---------- Başlık ekranı ---------- */
@@ -124,7 +134,7 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
 #ilk-kurulum h2 { margin: 0 0 12px; font-size: 20px; }
 #ilk-kurulum label { display: flex; gap: 10px; align-items: center; font-weight: 600; }
 #ilk-kurulum input { flex: 1; min-width: 0; font-size: 18px; padding: 8px 10px; border-radius: 10px; border: 2px solid #ddd; user-select: text; -webkit-user-select: text; }
-.renkler { display: flex; gap: 8px; margin: 8px 0 14px; flex-wrap: wrap; }
+.renkler { display: grid; grid-template-columns: repeat(4, 44px); gap: 10px; margin: 8px 0 14px; justify-content: start; }
 .renkler button { width: 44px; height: 44px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 2px #ccc; }
 .renkler button.secili { box-shadow: 0 0 0 3px #333; }
 #ilk-kaydet { width: 100%; padding: 12px; font-size: 18px; border: 0; border-radius: 12px; background: #226b5c; color: #fff; font-weight: 700; }
@@ -138,28 +148,32 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
   font-family: system-ui, sans-serif;
 }
 #altyazi.acik { opacity: .85; }
+body.bm-acik #altyazi, body:has(#overlay:not(:empty)) #altyazi { display: none; }
 #overlay:empty { display: none; }
 #overlay { position: fixed; inset: 0; z-index: 50; }
 
 #yon-uyari {
   display: none; position: fixed; inset: 0; z-index: 40; place-items: center; font-size: 80px;
-  background: rgba(126, 200, 240, .92); pointer-events: none;
+  background: #7ec8f0; pointer-events: none;
 }
+#yon-uyari .yon-ikon { display: inline-block; animation: salla 1.5s ease-in-out infinite; }
 @media (orientation: portrait) and (max-width: 700px) {
-  body.oyunda #yon-uyari { display: grid; animation: salla 1.5s ease-in-out infinite; }
+  body.oyunda #yon-uyari { display: grid; }
 }
 @keyframes salla { 50% { transform: rotate(-12deg); } }
 
 #yukleniyor {
   position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; font-size: 90px;
-  background: var(--gok); transition: opacity .4s;
+  background: var(--gok); transition: opacity .2s;
 }
 #yukleniyor.bitti { opacity: 0; pointer-events: none; }
 
 /* Bölge adı ve ödül efekti */
 .bolge-adi {
-  position: fixed; top: 22%; left: 50%; transform: translateX(-50%); z-index: 15; font-size: 64px;
-  pointer-events: none; animation: bolge 2.6s ease-out forwards;
+  position: fixed; top: 18%; left: 50%; transform: translateX(-50%); z-index: 15;
+  display: inline-flex; align-items: center; gap: 10px; padding: 8px 20px; border-radius: 999px;
+  background: rgba(255, 253, 246, .92); color: #4a3311; font-size: 28px; font-weight: 900;
+  box-shadow: var(--golge); pointer-events: none; animation: bolge 2.6s ease-out forwards;
 }
 @keyframes bolge { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.6); } 15%, 80% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; } }
 .yildiz-patlama {
@@ -176,8 +190,16 @@ button { font: inherit; cursor: pointer; touch-action: manipulation; }
 @keyframes bas { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(16px) scale(.92); } }
 
 @media (max-height: 420px) {
-  #ziplama { width: 92px; height: 92px; font-size: 40px; }
-  #eylem { width: 80px; height: 80px; right: calc(132px + var(--sag)); bottom: calc(56px + var(--alt)); }
+  .hud-dugme, .kose-dugme { width: 48px; height: 48px; font-size: 24px; }
+  #yardim-dugme { right: calc(68px + var(--sag)); }
+  #ses-dugme { right: calc(124px + var(--sag)); }
+  #gardrop-dugme { right: calc(180px + var(--sag)); }
+  .sayac { font-size: 22px; padding: 4px 12px 4px 6px; }
+  .altin-svg { width: 24px; height: 24px; }
+  #yildiz-sayac { left: calc(118px + var(--sol)); }
+  #ziplama { width: 90px; height: 90px; font-size: 38px; right: calc(18px + var(--sag)); bottom: calc(16px + var(--alt)); }
+  #dash-dugme { width: 72px; height: 72px; font-size: 32px; right: calc(120px + var(--sag)); bottom: calc(16px + var(--alt)); }
+  #eylem { width: 76px; height: 76px; font-size: 36px; right: calc(32px + var(--sag)); bottom: calc(118px + var(--alt)); }
   .profil { width: 80px; height: 80px; font-size: 44px; }
   .logo { font-size: 34px; }
   .logo span { display: inline; }
