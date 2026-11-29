@@ -40,7 +40,11 @@ function bosOzel() {
   return { v: 1, bulmacalar: [], npcSatirlari: {}, aileMesajlari: [], fotolar: [], kiyafetler: [] };
 }
 function bosIlerleme() {
-  return { altin: 0, yildiz: {}, cozulen: {}, kostum: null, kostumler: [], gomlek: null, gozluk: null, sirt: null, kurk: null, esya: [] };
+  return {
+    altin: 0, yildiz: {}, cozulen: {},
+    kostum: null, kostumler: [], gomlek: null, gozluk: null, sirt: null, kurk: null, esya: [],
+    araba: { renk: 'kirmizi', teker: 'standart', govde: 'kart', aksesuar: 'kanat' },
+  };
 }
 
 /** NPC nesnesinde konuşma dizisinin alan adı (içerik bankası `konusmalar` kullanır). */
@@ -402,6 +406,14 @@ function ilerlemeNormalle(p, yerinde = false) {
   if (o.gozluk !== null && typeof o.gozluk !== 'string') o.gozluk = null;
   if (o.sirt !== null && typeof o.sirt !== 'string') o.sirt = null;
   if (o.kurk !== null && typeof o.kurk !== 'string') o.kurk = null;
+  const da = d.araba;
+  if (!nesneMi(o.araba)) o.araba = { ...da };
+  else o.araba = {
+    renk: typeof o.araba.renk === 'string' && o.araba.renk ? o.araba.renk : da.renk,
+    teker: typeof o.araba.teker === 'string' && o.araba.teker ? o.araba.teker : da.teker,
+    govde: typeof o.araba.govde === 'string' && o.araba.govde ? o.araba.govde : da.govde,
+    aksesuar: typeof o.araba.aksesuar === 'string' && o.araba.aksesuar ? o.araba.aksesuar : da.aksesuar,
+  };
   return o;
 }
 function ilerlemeOku(id) {

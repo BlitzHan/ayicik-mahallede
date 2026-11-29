@@ -1,0 +1,381 @@
+/* Ayıcık Mahallede — Mario Kart tarzı 3D Araba Garajı. Tüm sınıflar "gr-" önekli. */
+
+.gr-kok {
+  --gr-btn: clamp(74px, 12.5vmin, 98px);
+  --gr-bosluk: 12px;
+  --gr-golge: 0 5px 0 rgba(40, 70, 130, .14), 0 10px 22px rgba(40, 70, 130, .2);
+  --gr-yesil: #43c463;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  box-sizing: border-box;
+  padding:
+    max(10px, env(safe-area-inset-top, 0px))
+    max(10px, env(safe-area-inset-right, 0px))
+    max(10px, env(safe-area-inset-bottom, 0px))
+    max(10px, env(safe-area-inset-left, 0px));
+  color: #2b3a55;
+  font-family: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  outline: none;
+  animation: gr-belir .25s ease-out backwards;
+}
+.gr-kok *, .gr-kok *::before, .gr-kok *::after { box-sizing: border-box; }
+.gr-kok.gr-kapaniyor { animation: gr-cikis .22s ease-in forwards; }
+.gr-kok.gr-kapaniyor * { pointer-events: none; }
+
+.gr-kok button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.gr-kok button:focus { outline: none; }
+.gr-kok button:focus-visible { outline: 4px solid #1e88e5; outline-offset: 4px; }
+
+/* ---------- Sol 3D döndürme sahnesi ---------- */
+.gr-sahne {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  touch-action: none;
+  cursor: grab;
+}
+.gr-sahne:active { cursor: grabbing; }
+.gr-dondur-ipucu {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .78);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .14);
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  font-weight: 900;
+  color: #3e5275;
+  pointer-events: none;
+}
+.gr-kok .gr-zar {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--gr-golge);
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  transition: transform .12s ease;
+}
+.gr-kok .gr-sur {
+  position: absolute;
+  bottom: 10px;
+  left: 88px;
+  height: 66px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: linear-gradient(160deg, #56d872, #2fb34c);
+  color: #fff;
+  font-size: 32px;
+  font-weight: 900;
+  border: 3px solid #fff;
+  box-shadow: 0 6px 0 #1e8436, 0 12px 24px rgba(0, 0, 0, .24);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform .12s ease;
+}
+
+/* ---------- Sağ Panel ---------- */
+.gr-tepsi {
+  position: relative;
+  flex: 0 0 auto;
+  width: min(56vw, calc(var(--gr-btn) * 4 + var(--gr-bosluk) * 3 + 44px));
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at 12% 92%, rgba(255, 255, 255, .6) 0 8%, transparent 8.3%),
+    radial-gradient(circle at 86% 8%, rgba(255, 224, 130, .55) 0 8%, transparent 8.3%),
+    linear-gradient(165deg, #ffe0b2 0%, #fff3e0 48%, #e1f5fe 100%);
+  box-shadow: 0 8px 0 rgba(40, 70, 130, .12), 0 16px 34px rgba(40, 70, 130, .28);
+  overflow: hidden;
+  animation: gr-kay .34s cubic-bezier(.2, .9, .3, 1.15) backwards;
+}
+
+.gr-ust {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gr-altin {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: #fff;
+  border-radius: 999px;
+  padding: 5px 12px 5px 7px;
+  font-weight: 900;
+  font-size: 20px;
+  color: #5c3c09;
+  box-shadow: 0 3px 0 rgba(40, 70, 130, .12);
+}
+.gr-coin-svg { width: 24px; height: 24px; display: block; flex: none; }
+
+.gr-sekmeler {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.gr-kok .gr-sekme {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .8);
+  box-shadow: 0 3px 0 rgba(40, 70, 130, .12);
+  display: grid;
+  place-items: center;
+  font-size: 28px;
+  transition: transform .12s ease, background .15s ease;
+}
+.gr-kok .gr-sekme.aktif {
+  background: #fff;
+  box-shadow: 0 0 0 4px #ff9800, 0 4px 10px rgba(40, 70, 130, .18);
+  transform: translateY(-2px);
+}
+.gr-kok .gr-sekme.firsat::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ff6d00;
+  border: 2px solid #fff;
+}
+
+/* ---------- Mario Kart tarzı görsel istatistik çubukları (yazısız) ---------- */
+.gr-statlar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  background: rgba(255, 255, 255, .78);
+  border-radius: 18px;
+  padding: 7px 12px;
+  box-shadow: 0 2px 0 rgba(40, 70, 130, .08);
+}
+.gr-stat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.gr-stat-ikon { font-size: 20px; line-height: 1; flex: none; }
+.gr-bar {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+}
+.gr-pill {
+  flex: 1;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(43, 58, 85, .14);
+  transition: background .2s ease, transform .2s ease;
+}
+.gr-pill.dolu {
+  background: linear-gradient(180deg, #ffd54f, #ff8f00);
+  box-shadow: 0 1px 4px rgba(255, 143, 0, .45);
+}
+
+.gr-izgara-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 6px 4px 14px;
+}
+.gr-izgara-wrap::-webkit-scrollbar { display: none; }
+
+.gr-izgara {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--gr-btn));
+  justify-content: center;
+  gap: 14px var(--gr-bosluk);
+  padding: 6px 4px 12px;
+}
+
+/* ---------- Yuvarlak seçim düğmeleri ---------- */
+.gr-kok .gr-sec {
+  position: relative;
+  width: var(--gr-btn);
+  height: var(--gr-btn);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  box-shadow: var(--gr-golge);
+  transition: transform .12s ease, box-shadow .2s ease;
+}
+.gr-sec .gr-emoji {
+  position: relative;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif;
+  font-size: calc(var(--gr-btn) * .52);
+  line-height: 1;
+  filter: drop-shadow(0 3px 2px rgba(0, 0, 0, .12));
+  pointer-events: none;
+}
+.gr-renk-daire {
+  width: 82%;
+  height: 82%;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 3px solid rgba(43, 26, 16, .2);
+  box-shadow: inset 0 -5px 0 rgba(0, 0, 0, .14);
+}
+.gr-renk-daire .gr-emoji { font-size: calc(var(--gr-btn) * .38); }
+
+.gr-sec.gr-kilitli { background: #eef4fa; }
+.gr-sec.gr-kilitli .gr-emoji,
+.gr-sec.gr-kilitli .gr-renk-daire { opacity: .62; }
+.gr-sec.gr-alinabilir {
+  background: #fffef0;
+  box-shadow: 0 0 0 4px #ffd54f, var(--gr-golge);
+  animation: gr-nabiz 1.4s ease-in-out infinite;
+}
+.gr-sec.gr-alinabilir .gr-emoji,
+.gr-sec.gr-alinabilir .gr-renk-daire { opacity: 1; }
+
+.gr-fiyat {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px 2px 4px;
+  border-radius: 999px;
+  background: #fff;
+  border: 2px solid #ffb300;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .18);
+  font-size: 13px;
+  font-weight: 900;
+  color: #5c3c09;
+  pointer-events: none;
+}
+.gr-fiyat .gr-coin-svg { width: 15px; height: 15px; }
+.gr-sec.gr-alinabilir .gr-fiyat { background: #ffd54f; border-color: #fff; }
+
+.gr-kok .gr-secili {
+  box-shadow: 0 0 0 6px var(--gr-yesil), 0 0 24px 6px rgba(67, 196, 99, .45), var(--gr-golge);
+}
+.gr-secili::after {
+  content: "⭐";
+  position: absolute;
+  top: -10%;
+  right: -8%;
+  font-size: calc(var(--gr-btn) * .3);
+  line-height: 1;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  pointer-events: none;
+  animation: gr-dolu .4s cubic-bezier(.2, .9, .3, 1.4) backwards;
+}
+.gr-kok .gr-bas { transform: scale(.92); }
+.gr-kok .gr-zipla { animation: gr-zipla .55s cubic-bezier(.3, .8, .4, 1.3); }
+.gr-kok .gr-salla { animation: gr-salla .45s ease; }
+
+/* ---------- Büyük kapat düğmesi (sol üst) ---------- */
+.gr-kok .gr-kapat {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top, 0px));
+  left: max(10px, env(safe-area-inset-left, 0px));
+  z-index: 3;
+  width: clamp(66px, 11vmin, 88px);
+  height: clamp(66px, 11vmin, 88px);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  color: #4c5d7a;
+  font-size: clamp(30px, 5vmin, 42px);
+  font-weight: 900;
+  box-shadow: var(--gr-golge);
+  transition: transform .12s ease;
+}
+
+@media (orientation: portrait) {
+  .gr-kok { flex-direction: column; align-items: stretch; justify-content: flex-end; }
+  .gr-sahne { flex: 1 1 auto; }
+  .gr-tepsi { width: 100%; max-height: 58%; }
+}
+@media (max-height: 420px) {
+  .gr-tepsi { padding: 10px 12px; gap: 7px; }
+  .gr-kok .gr-sekme { width: 44px; height: 44px; font-size: 22px; }
+  .gr-statlar { padding: 5px 10px; }
+  .gr-kok .gr-sur { height: 56px; font-size: 26px; padding: 0 18px; left: 82px; }
+  .gr-kok .gr-zar { width: 56px; height: 56px; font-size: 28px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  .gr-kok .gr-sec:hover, .gr-kok .gr-sekme:hover { filter: brightness(1.04); }
+  .gr-kok .gr-kapat:hover, .gr-kok .gr-zar:hover, .gr-kok .gr-sur:hover { transform: scale(1.04); }
+}
+
+@keyframes gr-belir { from { opacity: 0; } to { opacity: 1; } }
+@keyframes gr-cikis { from { opacity: 1; } to { opacity: 0; } }
+@keyframes gr-kay { from { transform: translateX(36px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gr-zipla {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.18) translateY(-4px); }
+  65% { transform: scale(.96); }
+  100% { transform: scale(1); }
+}
+@keyframes gr-salla {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-8px); }
+  75% { transform: translateX(8px); }
+}
+@keyframes gr-nabiz {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+@keyframes gr-dolu { from { transform: scale(0); } to { transform: scale(1); } }

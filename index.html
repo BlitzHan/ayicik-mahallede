@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="css/bulmaca.css">
   <link rel="stylesheet" href="css/panel.css">
   <link rel="stylesheet" href="css/gardrop.css">
+  <link rel="stylesheet" href="css/garaj.css">
   <script type="importmap">
   { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js" } }
   </script>
@@ -30,6 +31,7 @@
     </div>
     <div class="sayac" id="yildiz-sayac"><span class="ikon">⭐</span><span id="yildiz">0</span></div>
     <div id="gorev-sayac" role="status" hidden></div>
+    <button id="garaj-dugme" class="hud-dugme" aria-label="Araba Garajı">🚗<span class="bildirim-nokta" hidden></span></button>
     <button id="gardrop-dugme" class="hud-dugme" aria-label="Gardırop">👕<span class="bildirim-nokta" hidden></span></button>
     <button id="ses-dugme" class="hud-dugme" aria-label="Sesi aç veya kapat">🔊</button>
     <button id="yardim-dugme" class="hud-dugme" aria-label="Ne yapmalıyım?">💡</button>
@@ -38,10 +40,40 @@
 
   <!-- Dokunmatik kontroller -->
   <div id="kontroller" hidden>
-    <div id="joystick-alan"></div>
-    <div id="joystick"><div id="joystick-top"></div></div>
-    <button id="ziplama" aria-label="Zıpla">⬆️</button>
-    <button id="dash-dugme" aria-label="Atıl">💨</button>
+    <div id="yaya-kontroller">
+      <div id="joystick-alan"></div>
+      <div id="joystick"><div id="joystick-top"></div></div>
+      <button id="ziplama" aria-label="Zıpla">⬆️</button>
+      <button id="dash-dugme" aria-label="Atıl">💨</button>
+    </div>
+    <div id="araba-kontroller" hidden>
+      <div id="direksiyon-alan"></div>
+      <div id="direksiyon" aria-label="Direksiyon">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#2c333b" stroke-width="15"/>
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#455a64" stroke-width="6" stroke-dasharray="18 272" stroke-dashoffset="0"/>
+          <path d="M47 16 A46 46 0 0 1 73 16" fill="none" stroke="#ff3d00" stroke-width="15" stroke-linecap="round"/>
+          <rect x="16" y="54" width="88" height="12" rx="6" fill="#37474f"/>
+          <rect x="54" y="60" width="12" height="44" rx="6" fill="#37474f"/>
+          <circle cx="60" cy="60" r="18" fill="#ffd54f" stroke="#2c333b" stroke-width="4"/>
+          <text x="60" y="66" text-anchor="middle" font-size="18">🐻</text>
+        </svg>
+      </div>
+      <button id="araba-in" aria-label="Arabadan in">🐻</button>
+      <button id="korna" aria-label="Korna">📯</button>
+      <button id="araba-boost" aria-label="Turbo">🔥</button>
+      <button id="fren" aria-label="Fren ve geri">
+        <span class="pedal-cizgi"></span>
+        <span class="pedal-cizgi"></span>
+        <span class="pedal-ok">▼</span>
+      </button>
+      <button id="gaz" aria-label="Gaz">
+        <span class="pedal-ok">▲</span>
+        <span class="pedal-cizgi"></span>
+        <span class="pedal-cizgi"></span>
+        <span class="pedal-cizgi"></span>
+      </button>
+    </div>
     <button id="eylem" aria-label="Konuş" hidden>💬</button>
   </div>
 

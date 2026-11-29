@@ -23,6 +23,7 @@ export function buildWorld(scene) {
     mushrooms: [], smashCrates: [],
     camOnly: [],                    // yalnız kamera ışını için engeller (ağaç yaprakları)
     regions: REGIONS, spawn: { x: 0, y: GROUND, z: 7 },
+    carSpawn: { x: 3.6, y: GROUND, z: 7.4 },
   };
 
   // --- Gökyüzü, ışık, su ---
@@ -463,7 +464,10 @@ export function buildWorld(scene) {
       if (Math.hypot(cx - isl.x, cz - isl.z) < isl.r + cr + 2 && cr < 20) avoid.push({ x: cx, z: cz, r: cr + 0.4 });
     }
     for (const slots of Object.values(W.npcSlots)) for (const [nx, nz] of slots) avoid.push({ x: nx, z: nz, r: 1.2 });
-    if (isl.region === 'mahalle') avoid.push(...pathSpots);
+    if (isl.region === 'mahalle') {
+      avoid.push(...pathSpots);
+      avoid.push({ x: W.carSpawn.x, z: W.carSpawn.z, r: 2.2 });
+    }
     avoid.push({ x: W.spawn.x, z: W.spawn.z, r: 2 });
     decorateIsland(scene, { x: isl.x, z: isl.z, r: isl.r, ground: GROUND, seed: k + 1, avoid, density: strong ? 1 : 0.55 });
   });

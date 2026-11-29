@@ -13,6 +13,30 @@ let muted = (() => {
 })();
 function mixMusic() {
   if (musicBus && ctx) musicBus.gain.setTargetAtTime(vol.music * (speaking ? 0.28 : 1), ctx.currentTime, speaking ? 0.07 : 0.32);
+  if (engine && ctx && engine.active) {
+    engine.gain.gain.setTargetAtTime(0.045 * (speaking ? 0.35 : 1), ctx.currentTime, 0.08);
+  }
+}
+
+let engine = null;
+function ensureEngine() {
+  if (engine || !ctx || !sfxBus) return engine;
+  try {
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = 56;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 260;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(sfxBus);
+    osc.start();
+    engine = { osc, lp, gain, active: false };
+  } catch (_) { engine = null; }
+  return engine;
 }
 
 function ensure() {
@@ -143,6 +167,29 @@ const EFEKT = {
     tone(146, t, 0.45, { type: 'triangle', gain: 0.18, lp: 900 });
     tone(220, t, 0.45, { type: 'sine', gain: 0.14 });
   },
+  carHorn(t) {
+    for (const d of [0, 0.16]) {
+      tone(523, t + d, 0.11, { type: 'triangle', gain: 0.24, lp: 2600 });
+      tone(659, t + d, 0.11, { type: 'square', gain: 0.08, lp: 2400 });
+    }
+  },
+  carStart(t) {
+    tone(90, t, 0.16, { type: 'triangle', gain: 0.2, to: 190, lp: 900 });
+    tone(190, t + 0.15, 0.18, { type: 'triangle', gain: 0.16, to: 120, lp: 800 });
+    noise(t, 0.14, { gain: 0.06, type: 'lowpass', freq: 500 });
+  },
+  carBoost(t) {
+    noise(t, 0.34, { gain: 0.2, type: 'bandpass', freq: 420, to: 2600, q: 1.2 });
+    tone(280, t, 0.28, { type: 'triangle', gain: 0.2, to: 920, lp: 3200 });
+  },
+  carBrake(t) {
+    noise(t, 0.14, { gain: 0.12, type: 'bandpass', freq: 1800, to: 900, q: 2.0 });
+    tone(320, t, 0.12, { type: 'sine', gain: 0.08, to: 160 });
+  },
+  wrench(t) {
+    tone(680, t, 0.05, { type: 'triangle', gain: 0.2, to: 980 });
+    tone(880, t + 0.065, 0.06, { type: 'triangle', gain: 0.18, to: 1240 });
+  },
 };
 
 const lastPlay = {};
@@ -247,6 +294,10 @@ export const sfx = {
     if (master && ctx) {
       master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.04);
     }
+    if (muted && engine && ctx) {
+      engine.active = false;
+      engine.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
+    }
     if (!muted) {
       if (!ctx) sfx.unlock();
       else { try { ctx.resume?.(); } catch (_) {} }
@@ -324,9 +375,37 @@ export const sfx = {
     if (sfxBus) sfxBus.gain.value = vol.sfx;
     mixMusic();
   },
+  setEngine(active, speed0to1 = 0, throttle = 0) {
+    if (!ctx) return;
+    if (!active || muted || !unlocked) {
+      if (engine && engine.active) {
+        engine.active = false;
+        engine.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
+      }
+      return;
+    }
+    const eng = ensureEngine();
+    if (!eng) return;
+    eng.active = true;
+    const sp = Math.max(0, Math.min(1, speed0to1));
+    const th = throttle ? 14 : 0;
+    const freq = 56 + sp * 75 + th;
+    const cut = 260 + sp * 260 + th * 4;
+    const targetGain = 0.045 * (speaking ? 0.35 : 1);
+    const now = ctx.currentTime;
+    eng.osc.frequency.setTargetAtTime(freq, now, 0.08);
+    eng.lp.frequency.setTargetAtTime(cut, now, 0.08);
+    eng.gain.gain.setTargetAtTime(targetGain, now, 0.08);
+  },
 };
 
 document.addEventListener('visibilitychange', () => {
   if (!ctx) return;
-  try { document.hidden ? ctx.suspend() : (unlocked && ctx.resume()); } catch (_) {}
+  try {
+    if (document.hidden && engine && engine.active) {
+      engine.active = false;
+      engine.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
+    }
+    document.hidden ? ctx.suspend() : (unlocked && ctx.resume());
+  } catch (_) {}
 });

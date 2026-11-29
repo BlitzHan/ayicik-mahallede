@@ -2,13 +2,17 @@
 import * as THREE from 'three';
 import { store, loadBaseContent } from './core/store.js';
 import { hasAffordableLocked, nextLockedGift, itemKey } from './core/catalog.js';
+import { hasAffordableCarItem, normalizeCarConfig } from './core/carCatalog.js';
 import { speak, stopSpeak, unlockAudio, npcVoice, isSpeaking } from './core/speech.js';
 import { sfx } from './core/sfx.js';
 import { normalizeContent } from './core/content.js';
 import { createInput } from './engine/input.js';
-import { createBody, stepBody, updateMovers, rayHit, TUNING } from './engine/physics.js';
+import { createBody, stepBody, updateMovers, rayHit, groundHeightAt, TUNING } from './engine/physics.js';
+import { createCarBody, stepCar } from './engine/carPhysics.js';
 import { createBear, collapse, toon } from './world/bear.js';
+import { createCar } from './world/car.js';
 import { openWardrobe } from './ui/gardrop.js';
+import { openGarage } from './ui/garaj.js';
 import { buildWorld, REGIONS, GROUND } from './world/world.js';
 import { emojiSprite, npcModel, emojiTexture, cat, bird } from './world/props.js';
 import { createParticles } from './world/particles.js';
@@ -51,6 +55,9 @@ let W = null;                 // dünya
 let fx = null;                // parçacık efektleri
 let content = null;
 let player = null, body = null;
+let car = null, carBody = null, carCollider = null;
+let inCar = false, garageOpen = false;
+let carTrailT = 0, wasBrakingHard = false;
 let npcs = [];                // {def, model, x, z, gorev, state}
 let collectibles = [];        // görev eşyaları
 let carriedKey = null;
@@ -171,6 +178,11 @@ async function startGame() {
     player = createBear({ renk: prof().renk || '#e53935' });
     castShadows(player.group);
     scene.add(player.group); scene.add(player.shadow);
+    car = createCar();
+    castShadows(car.group);
+    scene.add(car.group); scene.add(car.shadow);
+    carCollider = { type: 'cyl', x: W.carSpawn.x, z: W.carSpawn.z, r: 0.72, y0: W.carSpawn.y, y1: W.carSpawn.y + 0.85, solid: true, carSelf: true };
+    W.colliders.push(carCollider);
   }
   player.setScarf(prof().renk || '#e53935');
   const pr0 = progress();
@@ -179,6 +191,16 @@ async function startGame() {
   player.setGlasses?.(pr0.gozluk || null);
   player.setBack?.(pr0.sirt || null);
   player.setShirt(store.getShirt(pr0.gomlek)); castShadows(player.group);
+  car.setConfig(normalizeCarConfig(pr0.araba));
+  castShadows(car.group);
+  carBody = createCarBody(W.carSpawn.x, W.carSpawn.y, W.carSpawn.z, Math.PI + 0.35);
+  inCar = false;
+  garageOpen = false;
+  wasBrakingHard = false;
+  carTrailT = 0;
+  syncCarCollider();
+  input.setMode('walk');
+  sfx.setEngine(false);
   body = createBody(W.spawn.x, W.spawn.y, W.spawn.z);
   body.facing = Math.PI; player.group.rotation.y = Math.PI;   // kuzeye, kameradan uzağa
   camYaw = 0;
@@ -230,7 +252,9 @@ function waitUntil(fn, max) {
 }
 
 function backToTitle() {
-  inGame = false; busy = false;
+  inGame = false; busy = false; inCar = false; garageOpen = false;
+  input.setMode('walk');
+  sfx.setEngine(false);
   endNpcSpeech();
   stopSpeak();
   sfx.music('baslik');
@@ -695,6 +719,8 @@ function updateHud(starPop = false, coinPop = false) {
   $('yildiz').textContent = starCount();
   const dot = $('gardrop-dugme')?.querySelector('.bildirim-nokta');
   if (dot) dot.hidden = !hasAffordableLocked(pr);
+  const gDot = $('garaj-dugme')?.querySelector('.bildirim-nokta');
+  if (gDot) gDot.hidden = !hasAffordableCarItem(pr);
   if (starPop) bump('yildiz-sayac');
   if (coinPop) bump('altin-sayac');
 }
@@ -768,17 +794,123 @@ function sayOnce(key, text, cooldown = 6) {
 const clock = new THREE.Clock();
 const tmpV = new THREE.Vector3();
 
+function syncCarCollider() {
+  if (!carCollider || !carBody) return;
+  if (inCar) {
+    carCollider.solid = false;
+  } else {
+    carCollider.solid = true;
+    carCollider.x = carBody.pos.x;
+    carCollider.z = carBody.pos.z;
+    carCollider.y0 = carBody.pos.y;
+    carCollider.y1 = carBody.pos.y + 0.85;
+  }
+}
+
+function enterCar() {
+  if (!car || !carBody || inCar) return;
+  endNpcSpeech();
+  inCar = true;
+  carBody.speed = 0;
+  carBody.vy = 0;
+  carBody.steer = 0;
+  wasBrakingHard = false;
+  syncCarCollider();
+  input.setMode('car');
+  sfx.play('carStart');
+  car.triggerBounce();
+  fx?.burst('sparkle', carBody.pos.x, carBody.pos.y + 0.8, carBody.pos.z);
+  camYaw = carBody.yaw + Math.PI;
+  lastManualCam = time - 5;
+  lastProgress = time;
+  if (!isSpeaking()) speak('Vın vın! Haydi gezelim!');
+}
+
+function exitCar() {
+  if (!inCar || !carBody) return;
+  inCar = false;
+  carBody.speed = 0;
+  carBody.vy = 0;
+  sfx.setEngine(false);
+  input.setMode('walk');
+  syncCarCollider();
+
+  const sy = Math.sin(carBody.yaw), cy = Math.cos(carBody.yaw);
+  const candidates = [
+    [cy * 1.65, -sy * 1.65],
+    [-cy * 1.65, sy * 1.65],
+    [-sy * 1.85, -cy * 1.85],
+    [sy * 1.85, cy * 1.85],
+  ];
+  let chosen = null;
+  for (const [ox, oz] of candidates) {
+    const x = carBody.pos.x + ox, z = carBody.pos.z + oz;
+    const g = groundHeightAt(W.colliders, x, z, carBody.pos.y + 1.0, TUNING.radius);
+    if (g.collider && g.y >= GROUND - 0.6 && freeSpot(x, z)) {
+      chosen = { x, y: g.y, z };
+      break;
+    }
+  }
+  if (!chosen) chosen = { x: carBody.pos.x, y: carBody.pos.y + 0.6, z: carBody.pos.z };
+  body.pos.x = chosen.x;
+  body.pos.y = chosen.y;
+  body.pos.z = chosen.z;
+  body.vel.x = body.vel.y = body.vel.z = 0;
+  body.facing = carBody.yaw;
+  player.group.rotation.y = body.facing;
+  sfx.play('pop');
+}
+
+function summonCarNearPlayer() {
+  if (!carBody || !body) return;
+  const d = Math.hypot(body.pos.x - carBody.pos.x, body.pos.z - carBody.pos.z);
+  if (d <= 10) return;
+  const offsets = [[2.8, 0], [-2.8, 0], [0, 2.8], [0, -2.8], [2.2, 2.2], [-2.2, 2.2]];
+  for (const [ox, oz] of offsets) {
+    const x = body.pos.x + ox, z = body.pos.z + oz;
+    const g = groundHeightAt(W.colliders, x, z, body.pos.y + 1.0, 0.72);
+    if (g.collider && g.y >= GROUND - 0.5 && freeSpot(x, z)) {
+      carBody.pos.x = x; carBody.pos.y = g.y; carBody.pos.z = z;
+      carBody.speed = 0; carBody.vy = 0;
+      syncCarCollider();
+      fx?.burst('sparkle', x, g.y + 0.8, z);
+      sfx.play('pop');
+      return;
+    }
+  }
+  const b = W.nearestBeach(body.pos.x, body.pos.z);
+  carBody.pos.x = b.x; carBody.pos.y = b.y; carBody.pos.z = b.z;
+  carBody.speed = 0; carBody.vy = 0;
+  syncCarCollider();
+}
+
+function smashCrate(sc) {
+  if (!sc || sc.broken) return;
+  sc.broken = true;
+  sc.mesh.visible = false;
+  sc.collider.min.y = -50; sc.collider.max.y = -49;
+  sfx.play('smash');
+  fx.burst('dust', sc.x, sc.y + 0.6, sc.z);
+  fx.burst('sparkle', sc.x, sc.y + 0.8, sc.z);
+  spawnBurstCoins(sc.x, sc.y + 0.7, sc.z, sc.coins || 3);
+}
+
 function nearestInteractable() {
   const p = body.pos; let best = null, bd = Infinity;
   const consider = (d, item) => { if (d < bd) { bd = d; best = item; } };
   for (const n of npcs) { const d = Math.hypot(p.x - n.x, p.z - n.z); if (d < 2.6) consider(d, { kind: 'npc', n, icon: '💬', label: 'Konuş' }); }
   for (const s of W.stones) { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < 2.4) consider(d, { kind: 'stone', s, icon: '🧩', label: 'Bulmaca' }); }
   if (W.wardrobe) { const d = Math.hypot(p.x - W.wardrobe.x, p.z - W.wardrobe.z); if (d < 2.4) consider(d, { kind: 'wardrobe', icon: '👕', label: 'Gardırop' }); }
+  if (!inCar && carBody) {
+    const d = Math.hypot(p.x - carBody.pos.x, p.z - carBody.pos.z);
+    if (d < 2.9 && Math.abs(p.y - carBody.pos.y) < 1.6) consider(d, { kind: 'car', icon: '🚗', label: 'Arabaya bin' });
+  }
   return Math.abs(p.y - GROUND) < 1.5 ? best : null;
 }
 
 async function openWardrobeNow() {
   if (!inGame || busy) return;
+  if (inCar) exitCar();
   endNpcSpeech();
   stopSpeak();
   input.showAction(null);
@@ -811,6 +943,44 @@ async function openWardrobeNow() {
   }
 }
 
+async function openGarageNow() {
+  if (!inGame || busy || !car || !carBody) return;
+  endNpcSpeech();
+  stopSpeak();
+  sfx.setEngine(false);
+  input.showAction(null);
+  if (!inCar) summonCarNearPlayer();
+  const cd = camDist, cp = camPitch, cy = camYaw;
+  busy = true; garageOpen = true; input.reset(); camDist = 4.2; camPitch = 0.24;
+  $('hud').hidden = true;
+  $('kontroller').hidden = true;
+  const p = carBody.pos;
+  let bestYaw = camYaw, bestHit = -1;
+  for (const off of [0, Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+    const y = cy + off;
+    const h = rayHit(W.camRay, p.x, p.y + 1.1, p.z, Math.sin(y) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(y) * Math.cos(camPitch), 4.6);
+    if (h > bestHit) { bestHit = h; bestYaw = y; }
+    if (h >= 4.4) break;
+  }
+  camYaw = bestYaw;
+  carBody.yaw = camYaw + 0.55;
+  carBody.speed = 0;
+  let res = { drive: false };
+  try {
+    res = await openGarage({
+      car, store, sfx, speak, camera, progress,
+      saveProgress: patch => store.saveProgress(patch),
+      onChange: () => { castShadows(car.group); updateHud(); },
+      onCoins: () => updateHud(false, true),
+      onRotate: (dx) => { carBody.yaw += dx * 0.015; },
+    }) || res;
+  } finally {
+    if (inGame) { $('hud').hidden = false; $('kontroller').hidden = false; }
+    camDist = cd; camPitch = cp; camYaw = cy; garageOpen = false; busy = false; input.reset(); updateHud();
+  }
+  if (inGame && res.drive && !inCar) enterCar();
+}
+
 async function interact(it) {
   endNpcSpeech();
   stopSpeak();
@@ -818,6 +988,7 @@ async function interact(it) {
   if (it.kind === 'npc') await talkTo(it.n);
   else if (it.kind === 'stone') await useStone(it.s);
   else if (it.kind === 'wardrobe') await openWardrobeNow();
+  else if (it.kind === 'car') enterCar();
 }
 
 function frame() {
@@ -835,67 +1006,190 @@ function tick(dt, draw = true) {
   // Kamera girişi
   if (inp.camDrag) { camYaw -= inp.camDrag * 0.008; lastManualCam = time; }
   if (inp.camDragY) camPitch = Math.max(0.12, Math.min(0.85, camPitch + inp.camDragY * 0.004));
-  if (inp.recenter) { camYaw = body.facing + Math.PI; lastManualCam = time - 5; }
+  if (inp.recenter) { camYaw = (inCar && carBody ? carBody.yaw : body.facing) + Math.PI; lastManualCam = time - 5; }
 
-  if (!busy) {
-    stepBody(body, inp, camYaw, W.colliders, dt);
-  } else {
-    stepBody(body, { move: { x: 0, y: 0 }, jumpPressed: false, jumpHeld: false }, camYaw, W.colliders, dt);
-  }
-  if (body.jumped) sfx.play('jump');
-  if (body.doubleJumped) fx.burst('sparkle', body.pos.x, body.pos.y + 0.5, body.pos.z);
-  if (body.dashStarted) { sfx.play('dash'); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
-  if (body.landed) { sfx.play('land'); fx.burst('dust', body.pos.x, body.pos.y + 0.05, body.pos.z); }
-  if (body.bounced) {
-    sfx.play('bounce');
-    fx.burst('sparkle', body.pos.x, body.pos.y + 0.2, body.pos.z);
-    for (const m of W.mushrooms || []) {
-      if (m.collider === body.groundCollider || Math.hypot(body.pos.x - m.x, body.pos.z - m.z) < 1.3) m.bounceAnim = 1;
+  let speed = 0;
+  if (inCar && car && carBody) {
+    const stats = car.getStats();
+    if (!busy) {
+      if (inp.car.exitPressed) {
+        exitCar();
+      } else {
+        stepCar(carBody, inp.car, stats, W.colliders, dt);
+        if (inp.car.hornPressed) {
+          sfx.play('carHorn');
+          car.triggerBounce();
+          fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 1.1, carBody.pos.z, 8);
+          for (const b of W.birds) {
+            if (!b.fly && Math.hypot(carBody.pos.x - b.group.position.x, carBody.pos.z - b.group.position.z) < 6) {
+              b.group.position.y = GROUND + 1.8; b.t = 0;
+            }
+          }
+        }
+        if (carBody.boostStarted) {
+          sfx.play('carBoost');
+          fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 0.6, carBody.pos.z);
+          fx.burst('dust', carBody.pos.x, carBody.pos.y + 0.2, carBody.pos.z);
+        }
+        if (carBody.bounced) {
+          sfx.play('bounce');
+          fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 0.3, carBody.pos.z);
+          for (const m of W.mushrooms || []) {
+            if (m.collider === carBody.groundCollider || Math.hypot(carBody.pos.x - m.x, carBody.pos.z - m.z) < 1.5) m.bounceAnim = 1;
+          }
+        }
+        if (carBody.landed) { sfx.play('land'); fx.burst('dust', carBody.pos.x, carBody.pos.y + 0.05, carBody.pos.z); }
+        if (carBody.brakingHard && !wasBrakingHard) {
+          sfx.play('carBrake');
+          fx.burst('dust', carBody.pos.x, carBody.pos.y + 0.15, carBody.pos.z);
+        }
+        wasBrakingHard = carBody.brakingHard;
+        if (carBody.hitSmash) {
+          const hitSc = (W.smashCrates || []).find(sc => sc.collider === carBody.hitSmash);
+          if (hitSc) smashCrate(hitSc);
+        }
+        // Su kurtarma
+        if (carBody.pos.y < -0.6) {
+          sfx.play('splash'); fx.burst('splash', carBody.pos.x, 0.1, carBody.pos.z);
+          const b = W.nearestBeach(carBody.pos.x, carBody.pos.z);
+          carBody.pos.x = b.x; carBody.pos.y = b.y + 1.5; carBody.pos.z = b.z;
+          carBody.speed = 0; carBody.vy = 0;
+        }
+        const normSp = Math.min(1, Math.abs(carBody.speed) / Math.max(1, stats.maxSpeed));
+        sfx.setEngine(true, normSp, inp.car.gas ? 1 : 0);
+        carTrailT -= dt;
+        if (carTrailT <= 0 && carBody.grounded && normSp > 0.35 && (stats.trail || Math.abs(carBody.steer) > 0.5 || carBody.boostTimer > 0)) {
+          carTrailT = 0.11;
+          const kind = carBody.boostTimer > 0 ? 'sparkle' : (stats.trail || 'dust');
+          fx.burst(kind, carBody.pos.x - Math.sin(carBody.yaw) * 0.7, carBody.pos.y + 0.18, carBody.pos.z - Math.cos(carBody.yaw) * 0.7, 3);
+        }
+      }
+    } else {
+      sfx.setEngine(false);
+      carBody.speed *= Math.max(0, 1 - dt * 10);
     }
   }
 
-  // Su: yumuşakça kıyıya
-  if (body.pos.y < -0.8) {
-    sfx.play('splash'); fx.burst('splash', body.pos.x, 0.1, body.pos.z);
-    const b = W.nearestBeach(body.pos.x, body.pos.z);
-    body.pos.x = b.x; body.pos.y = b.y + 2; body.pos.z = b.z;
-    body.vel.x = body.vel.y = body.vel.z = 0;
+  if (inCar && car && carBody) {
+    const stats = car.getStats();
+    const normSp = Math.min(1, Math.abs(carBody.speed) / Math.max(1, stats.maxSpeed));
+    speed = normSp;
+    body.pos.x = carBody.pos.x; body.pos.y = carBody.pos.y; body.pos.z = carBody.pos.z;
+    body.facing = carBody.yaw;
+
+    car.group.position.set(carBody.pos.x, carBody.pos.y, carBody.pos.z);
+    car.group.rotation.y = carBody.yaw;
+    car.animate({
+      speed: normSp,
+      steer: carBody.steer,
+      throttle: carBody.throttle,
+      braking: !!inp.car.brake && carBody.speed > 0.4,
+      boosting: carBody.boostTimer > 0,
+      wheelSpin: carBody.wheelSpin,
+    }, dt);
+    car.group.updateMatrixWorld(true);
+
+    car.seatAnchor.getWorldPosition(tmpV);
+    player.group.position.copy(tmpV);
+    player.group.rotation.y = carBody.yaw;
+    player.shadow.visible = false;
+    player.animate({
+      driving: true,
+      steer: carBody.steer,
+      throttle: carBody.throttle,
+      speed: normSp,
+      grounded: carBody.grounded,
+      vy: carBody.vy,
+      talking: !!talkingNpc,
+    }, dt);
+
+    const gy = groundY(carBody.pos.x, carBody.pos.z, carBody.pos.y + 0.2);
+    car.shadow.position.set(carBody.pos.x, gy + 0.03, carBody.pos.z);
+    car.shadow.rotation.z = -carBody.yaw;
+    W.updateSun(carBody.pos.x, carBody.pos.y, carBody.pos.z);
+    const hgt = Math.max(0, carBody.pos.y - gy);
+    car.shadow.scale.set(Math.max(0.4, 1 - hgt * 0.12), Math.max(0.55, 1.38 * (1 - hgt * 0.12)), 1);
+    car.shadow.visible = gy > -50;
+  } else {
+    if (car && carBody) {
+      car.group.position.set(carBody.pos.x, carBody.pos.y, carBody.pos.z);
+      car.group.rotation.y = carBody.yaw;
+      car.animate({ speed: 0, steer: 0, throttle: 0, braking: false, boosting: false, wheelSpin: carBody.wheelSpin }, dt);
+      const cgy = groundY(carBody.pos.x, carBody.pos.z, carBody.pos.y + 0.2);
+      car.shadow.position.set(carBody.pos.x, cgy + 0.03, carBody.pos.z);
+      car.shadow.rotation.z = -carBody.yaw;
+      car.shadow.scale.set(1.0, 1.38, 1);
+      car.shadow.visible = cgy > -50;
+    }
+
+    if (!busy) {
+      stepBody(body, inp, camYaw, W.colliders, dt);
+    } else {
+      stepBody(body, { move: { x: 0, y: 0 }, jumpPressed: false, jumpHeld: false }, camYaw, W.colliders, dt);
+    }
+    if (body.jumped) sfx.play('jump');
+    if (body.doubleJumped) fx.burst('sparkle', body.pos.x, body.pos.y + 0.5, body.pos.z);
+    if (body.dashStarted) { sfx.play('dash'); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
+    if (body.landed) { sfx.play('land'); fx.burst('dust', body.pos.x, body.pos.y + 0.05, body.pos.z); }
+    if (body.bounced) {
+      sfx.play('bounce');
+      fx.burst('sparkle', body.pos.x, body.pos.y + 0.2, body.pos.z);
+      for (const m of W.mushrooms || []) {
+        if (m.collider === body.groundCollider || Math.hypot(body.pos.x - m.x, body.pos.z - m.z) < 1.3) m.bounceAnim = 1;
+      }
+    }
+
+    // Su: yumuşakça kıyıya
+    if (body.pos.y < -0.8) {
+      sfx.play('splash'); fx.burst('splash', body.pos.x, 0.1, body.pos.z);
+      const b = W.nearestBeach(body.pos.x, body.pos.z);
+      body.pos.x = b.x; body.pos.y = b.y + 2; body.pos.z = b.z;
+      body.vel.x = body.vel.y = body.vel.z = 0;
+    }
+
+    const p = body.pos;
+    speed = Math.hypot(body.vel.x, body.vel.z) / TUNING.speed;
+    player.group.position.set(p.x, p.y, p.z);
+    const target = body.facing;
+    let dr = target - player.group.rotation.y;
+    dr = Math.atan2(Math.sin(dr), Math.cos(dr));
+    player.group.rotation.y += dr * Math.min(1, dt * 14);
+    player.animate({ speed, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped, doubleJumped: body.doubleJumped, dashing: body.dashing }, dt);
+    if (body.grounded && speed > 0.1) {
+      strideDistance += speed * TUNING.speed * dt;
+      if (strideDistance >= 1.8) { sfx.play('step'); strideDistance %= 1.8; }
+    } else { strideDistance = 0; }
+
+    // Gölge zemine
+    const gy = groundY(p.x, p.z, p.y + 0.1);
+    player.shadow.position.set(p.x, gy + 0.03, p.z);
+    W.updateSun(p.x, p.y, p.z);
+    const hgt = Math.max(0, p.y - gy);
+    player.shadow.scale.setScalar(Math.max(0.4, 1 - hgt * 0.12));
+    player.shadow.visible = gy > -50;
   }
 
-  const p = body.pos;
-  const speed = Math.hypot(body.vel.x, body.vel.z) / TUNING.speed;
-  player.group.position.set(p.x, p.y, p.z);
-  const target = body.facing;
-  let dr = target - player.group.rotation.y;
-  dr = Math.atan2(Math.sin(dr), Math.cos(dr));
-  player.group.rotation.y += dr * Math.min(1, dt * 14);
-  player.animate({ speed, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped, doubleJumped: body.doubleJumped, dashing: body.dashing }, dt);
-  if (body.grounded && speed > 0.1) {
-    strideDistance += speed * TUNING.speed * dt;
-    if (strideDistance >= 1.8) { sfx.play('step'); strideDistance %= 1.8; }
-  } else { strideDistance = 0; }
-
-  // Gölge zemine
-  const gy = groundY(p.x, p.z, p.y + 0.1);
-  player.shadow.position.set(p.x, gy + 0.03, p.z);
-  W.updateSun(p.x, p.y, p.z);
-  const hgt = Math.max(0, p.y - gy);
-  player.shadow.scale.setScalar(Math.max(0.4, 1 - hgt * 0.12));
-  player.shadow.visible = gy > -50;
-
-  // Otomatik kamera hizalama (hareket varken, el ile çevrilmediyse)
-  if (time - lastManualCam > 3 && speed > 0.2 && Math.abs(inp.move.y) > 0.2) {
+  // Otomatik kamera hizalama
+  if (inCar && carBody && !busy && time - lastManualCam > 2.5 && Math.abs(carBody.speed) > 0.3) {
+    let dy = carBody.yaw + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    camYaw += dy * Math.min(1, dt * 3.8);
+  } else if (!inCar && time - lastManualCam > 3 && speed > 0.2 && Math.abs(inp.move.y) > 0.2) {
     let dy = body.facing + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     camYaw += dy * Math.min(1, dt * 0.8 * speed);
   }
   // Kamera konumu + duvar kontrolü
-  const head = tmpV.set(p.x, p.y + 1.4, p.z);
+  const camTarget = garageOpen && carBody
+    ? tmpV.set(carBody.pos.x, carBody.pos.y + 0.85, carBody.pos.z)
+    : inCar && carBody
+      ? tmpV.set(carBody.pos.x, carBody.pos.y + 1.35, carBody.pos.z)
+      : tmpV.set(body.pos.x, body.pos.y + 1.4, body.pos.z);
+  const effCamDist = !busy && inCar ? 8.5 : camDist;
   const dirX = Math.sin(camYaw) * Math.cos(camPitch), dirY = Math.sin(camPitch), dirZ = Math.cos(camYaw) * Math.cos(camPitch);
-  const hit = rayHit(W.camRay, head.x, head.y, head.z, dirX, dirY, dirZ, camDist);
+  const hit = rayHit(W.camRay, camTarget.x, camTarget.y, camTarget.z, dirX, dirY, dirZ, effCamDist);
   const d = Math.max(0.7, hit - 0.35);
   const lift = d < 2.2 ? (2.2 - d) * 0.45 : 0;
-  camera.position.set(head.x + dirX * d, Math.max(0.6, head.y + dirY * d + lift), head.z + dirZ * d);
-  camera.lookAt(head.x, head.y + 0.2, head.z);
+  camera.position.set(camTarget.x + dirX * d, Math.max(0.6, camTarget.y + dirY * d + lift), camTarget.z + dirZ * d);
+  camera.lookAt(camTarget.x, camTarget.y + 0.2, camTarget.z);
 
   if (!busy) gameplay(dt);
   animateWorld(dt);
@@ -927,13 +1221,7 @@ function gameplay(dt) {
     const hitBody = body.hitCollider === sc.collider && body.dashing;
     const hitStomp = body.groundCollider === sc.collider && (body.landed || body.vel.y <= 0);
     if (hitDash || hitBody || hitStomp) {
-      sc.broken = true;
-      sc.mesh.visible = false;
-      sc.collider.min.y = -50; sc.collider.max.y = -49;
-      sfx.play('smash');
-      fx.burst('dust', sc.x, sc.y + 0.6, sc.z);
-      fx.burst('sparkle', sc.x, sc.y + 0.8, sc.z);
-      spawnBurstCoins(sc.x, sc.y + 0.7, sc.z, sc.coins || 3);
+      smashCrate(sc);
       if (hitStomp) { body.vel.y = 7.2; body.grounded = false; body.jumps = 1; }
     }
   }
@@ -1125,6 +1413,7 @@ async function boot() {
   $('oyna').onclick = startGame;
   $('ev-dugme').onclick = backToTitle;
   $('gardrop-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
+  $('garaj-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openGarageNow(); });
   $('ses-dugme')?.addEventListener('pointerdown', e => {
     e.preventDefault();
     const next = !sfx.isMuted();
@@ -1148,7 +1437,7 @@ async function boot() {
 boot();
 
 // Hata ayıklama için
-window.__oyun = { get W() { return W; }, get body() { return body; }, store, get npcs() { return npcs; }, awardStar, renderer, scene, get fx() { return fx; },
+window.__oyun = { get W() { return W; }, get body() { return body; }, get car() { return car; }, get carBody() { return carBody; }, get inCar() { return inCar; }, enterCar, exitCar, openGarageNow, store, get npcs() { return npcs; }, awardStar, renderer, scene, get fx() { return fx; },
   // Pencere arka plandayken test için oyunu elle ilerlet (saniye)
   step(sec = 1) { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, false); renderer.render(scene, camera); },
 };

@@ -1,6 +1,6 @@
-// Dokunmatik + klavye girişi.
-// Sol yarı: yüzen joystick. Sağ taraf: zıpla düğmesi, bağlama göre "konuş" düğmesi.
-// Sağ yarıda boş alanda sürükleme kamerayı döndürür, çift dokunuş kamerayı arkaya alır.
+// Dokunmatik + klavye girişi (yürüyüş ve araba modu).
+// Yürüyüş: sol yarıda yüzen joystick, sağda zıpla ve atıl.
+// Araba: sol yarıda direksiyon, sağda gaz/fren pedalları, turbo, korna ve in düğmesi.
 
 export function createInput() {
   const state = {
@@ -12,7 +12,19 @@ export function createInput() {
     camDrag: 0,                  // bu karedeki yatay sürükleme (px)
     camDragY: 0,
     recenter: false,
+    car: {
+      steer: 0,                  // -1 sol .. +1 sağ
+      gas: false,
+      brake: false,
+      boostPressed: false,
+      hornPressed: false,
+      exitPressed: false,
+    },
   };
+
+  let mode = 'walk';
+  const walkWrap = document.getElementById('yaya-kontroller');
+  const carWrap = document.getElementById('araba-kontroller');
 
   const joy = document.getElementById('joystick');
   const knob = document.getElementById('joystick-top');
@@ -20,10 +32,17 @@ export function createInput() {
   const jumpBtn = document.getElementById('ziplama');
   const dashBtn = document.getElementById('dash-dugme');
   const actBtn = document.getElementById('eylem');
-  const RADIUS = 55;
 
+  const steerArea = document.getElementById('direksiyon-alan');
+  const steerWheel = document.getElementById('direksiyon');
+  const gasBtn = document.getElementById('gaz');
+  const brakeBtn = document.getElementById('fren');
+  const boostBtn = document.getElementById('araba-boost');
+  const hornBtn = document.getElementById('korna');
+  const exitBtn = document.getElementById('araba-in');
+
+  const RADIUS = 55;
   let joyId = null, joyCx = 0, joyCy = 0;
-  const homeX = () => joy.offsetLeft, homeY = () => joy.offsetTop;
 
   function setKnob(dx, dy) { knob.style.transform = `translate(${dx}px, ${dy}px)`; }
 
@@ -42,7 +61,6 @@ export function createInput() {
     const d = Math.hypot(dx, dy);
     if (d > RADIUS) { dx *= RADIUS / d; dy *= RADIUS / d; }
     setKnob(dx, dy);
-    // Küçük ölü bölge; çocuk parmağı titrer.
     const m = Math.min(1, d / RADIUS);
     const k = m < 0.15 ? 0 : (m - 0.15) / 0.85 / (m || 1);
     state.move.x = dx / RADIUS * k;
@@ -57,16 +75,55 @@ export function createInput() {
   area.addEventListener('pointerup', joyEnd);
   area.addEventListener('pointercancel', joyEnd);
 
+  // Direksiyon dokunmatik kontrolü
+  let steerId = null, touchSteer = 0, touchGas = false, touchBrake = false;
+  function updateSteerFromX(clientX) {
+    if (!steerWheel) return;
+    const rect = steerWheel.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const rad = Math.max(40, (rect.width / 2) * 0.85);
+    let s = Math.max(-1, Math.min(1, (clientX - cx) / rad));
+    if (Math.abs(s) < 0.08) s = 0;
+    touchSteer = s;
+  }
+  if (steerArea) {
+    steerArea.addEventListener('pointerdown', e => {
+      if (steerId !== null) return;
+      steerId = e.pointerId;
+      steerArea.setPointerCapture(e.pointerId);
+      updateSteerFromX(e.clientX);
+      e.preventDefault();
+    });
+    steerArea.addEventListener('pointermove', e => {
+      if (e.pointerId !== steerId) return;
+      updateSteerFromX(e.clientX);
+    });
+    const steerEnd = e => {
+      if (e.pointerId !== steerId) return;
+      steerId = null;
+      touchSteer = 0;
+    };
+    steerArea.addEventListener('pointerup', steerEnd);
+    steerArea.addEventListener('pointercancel', steerEnd);
+  }
+
   function bindButton(btn, onDown, onUp) {
+    if (!btn) return;
     btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); btn.classList.add('basili'); onDown(); });
-    const up = e => { btn.classList.remove('basili'); onUp?.(); };
+    const up = () => { btn.classList.remove('basili'); onUp?.(); };
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
     btn.addEventListener('pointerleave', up);
   }
   bindButton(jumpBtn, () => { state.jumpPressed = true; state.jumpHeld = true; }, () => { state.jumpHeld = false; });
-  if (dashBtn) bindButton(dashBtn, () => { state.dashPressed = true; });
+  bindButton(dashBtn, () => { state.dashPressed = true; });
   bindButton(actBtn, () => { state.actionPressed = true; });
+
+  bindButton(gasBtn, () => { touchGas = true; }, () => { touchGas = false; });
+  bindButton(brakeBtn, () => { touchBrake = true; }, () => { touchBrake = false; });
+  bindButton(boostBtn, () => { state.car.boostPressed = true; });
+  bindButton(hornBtn, () => { state.car.hornPressed = true; });
+  bindButton(exitBtn, () => { state.car.exitPressed = true; });
 
   // Kamera: kanvas üzerinde sağ taraf sürükleme.
   const canvas = document.getElementById('sahne');
@@ -94,20 +151,33 @@ export function createInput() {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.repeat) return;
     keys.add(e.code);
-    if (e.code === 'Space') { state.jumpPressed = true; state.jumpHeld = true; e.preventDefault(); }
-    if (e.code === 'KeyE' || e.code === 'Enter') state.actionPressed = true;
-    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') state.dashPressed = true;
+    if (mode === 'car') {
+      if (e.code === 'Space') { state.car.boostPressed = true; e.preventDefault(); }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') state.car.boostPressed = true;
+      if (e.code === 'KeyH') state.car.hornPressed = true;
+      if (e.code === 'KeyX') state.car.exitPressed = true;
+      if (e.code === 'KeyE') {
+        if (actBtn && !actBtn.hidden) state.actionPressed = true;
+        else state.car.exitPressed = true;
+      }
+      if (e.code === 'Enter') state.actionPressed = true;
+    } else {
+      if (e.code === 'Space') { state.jumpPressed = true; state.jumpHeld = true; e.preventDefault(); }
+      if (e.code === 'KeyE' || e.code === 'Enter') state.actionPressed = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyF') state.dashPressed = true;
+    }
   });
   addEventListener('keyup', e => {
     keys.delete(e.code);
     if (e.code === 'Space') state.jumpHeld = false;
   });
-  addEventListener('blur', () => { keys.clear(); state.jumpHeld = false; });
+  addEventListener('blur', () => { keys.clear(); state.jumpHeld = false; touchGas = false; touchBrake = false; touchSteer = 0; });
 
   function poll() {
+    const kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    const ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+
     if (keys.size) {
-      const kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-      const ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
       if (joyId === null) {
         const l = Math.hypot(kx, ky) || 1;
         state.move.x = kx / l; state.move.y = ky / l;
@@ -117,12 +187,25 @@ export function createInput() {
     } else if (joyId === null) {
       state.move.x = state.move.y = 0;
     }
+
+    // Araba girişleri (dokunmatik + klavye)
+    state.car.steer = steerId !== null ? touchSteer : kx;
+    state.car.gas = touchGas || ky > 0;
+    state.car.brake = touchBrake || ky < 0;
+
+    if (mode === 'car') {
+      if (steerWheel) steerWheel.style.transform = `rotate(${(state.car.steer * 72).toFixed(1)}deg)`;
+      if (gasBtn) gasBtn.classList.toggle('basili', state.car.gas);
+      if (brakeBtn) brakeBtn.classList.toggle('basili', state.car.brake);
+    }
+
     return state;
   }
 
   function endFrame() {
     state.jumpPressed = false; state.dashPressed = false; state.actionPressed = false;
     state.camDrag = 0; state.camDragY = 0; state.recenter = false;
+    state.car.boostPressed = false; state.car.hornPressed = false; state.car.exitPressed = false;
   }
 
   function showAction(icon, label) {
@@ -136,8 +219,22 @@ export function createInput() {
   function reset() {
     state.move.x = state.move.y = 0; state.jumpHeld = false;
     joyId = null; setKnob(0, 0); joy.classList.remove('aktif');
+    joy.style.left = ''; joy.style.top = '';
+    steerId = null; touchSteer = 0; touchGas = false; touchBrake = false;
+    state.car.steer = 0; state.car.gas = false; state.car.brake = false;
+    state.car.boostPressed = false; state.car.hornPressed = false; state.car.exitPressed = false;
+    if (steerWheel) steerWheel.style.transform = '';
+    gasBtn?.classList.remove('basili');
+    brakeBtn?.classList.remove('basili');
     keys.clear();
   }
 
-  return { state, poll, endFrame, showAction, reset };
+  function setMode(nextMode) {
+    mode = nextMode === 'car' ? 'car' : 'walk';
+    if (walkWrap) walkWrap.hidden = mode === 'car';
+    if (carWrap) carWrap.hidden = mode !== 'car';
+    reset();
+  }
+
+  return { state, poll, endFrame, showAction, reset, setMode };
 }

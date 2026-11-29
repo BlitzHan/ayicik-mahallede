@@ -541,42 +541,67 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     if (flipT > 0) flipT = Math.max(0, flipT - dt);
     if (celebT > 0) celebT = Math.max(0, celebT - dt);
     const dashing = !!s.dashing;
+    const driving = !!s.driving;
+    const steer = s.steer || 0;
+    const throttle = s.throttle || 0;
     sqv += (-190 * sq - 15 * sqv) * dt; sq += sqv * dt;
     const q = sq - air * Math.min(1, Math.abs(vy) / 10) * (vy > 0 ? 0.55 : 0.3);
     const sk = q > 0 ? q * 0.26 : q * 0.22;
     const br = Math.sin(t * 2.3);                           // nefes
     const breath = br * 0.014 * idle;
 
-    // Gövde: yürürken zıplama, yalpalama, öne eğilme; takla ve atılma (dash)
-    const celebHop = celebT > 0 ? Math.abs(Math.sin((1 - celebT / 0.78) * Math.PI * 2)) * 0.45 : 0;
-    const flipAngle = flipT > 0 ? (1 - flipT / 0.42) * Math.PI * 2 : 0;
-    lean += ((dashing ? 0.62 : grounded ? sm * 0.13 : 0.05) - lean) * k(12);
-    body.position.y = Math.abs(Math.sin(phase)) * 0.075 * sm * g + celebHop;
-    body.rotation.x = lean + flipAngle;
-    body.rotation.z = Math.sin(phase) * 0.05 * sm * g + (celebT > 0 ? Math.sin(t * 20) * 0.12 : 0);
-    body.scale.set(1 + sk * 0.55 - breath * 0.4, 1 - sk + breath, 1 + sk * 0.55 - breath * 0.4);
+    if (driving) {
+      body.position.y = Math.sin(t * 20) * 0.012 * Math.min(1, sm);
+      body.rotation.x = throttle > 0 ? -0.07 : throttle < 0 ? 0.08 : 0;
+      body.rotation.z = -steer * 0.16;
+      body.scale.set(1, 1, 1);
 
-    // Bacaklar: yürüyüş salınımı, ayak kalkışı; havada toplu
-    const sw = Math.sin(phase) * 0.9 * sm * g;
-    limbs.legL.rotation.x = sw + 0.5 * air;
-    limbs.legR.rotation.x = -sw - 0.3 * air;
-    limbs.legL.position.y = LEG_Y + Math.max(0, -Math.cos(phase)) * 0.05 * sm * g;
-    limbs.legR.position.y = LEG_Y + Math.max(0, Math.cos(phase)) * 0.05 * sm * g;
+      limbs.legL.rotation.x = -1.35;
+      limbs.legR.rotation.x = -1.35;
+      limbs.legL.position.y = LEG_Y;
+      limbs.legR.position.y = LEG_Y;
 
-    // Kollar: ters salınım, havada/kutlamada yukarı, atılmada geriye, konuşurken küçük jest
-    const asw = Math.sin(phase) * 0.75 * sm * g;
-    const celebArm = celebT > 0 ? 2.4 : 0;
-    const up = Math.max(0.12 + 2.33 * airUp, celebArm);
-    limbs.armL.rotation.x = dashing ? 0.9 : -asw;
-    limbs.armR.rotation.x = dashing ? 0.9 : asw;
-    limbs.armL.rotation.z = -up;
-    limbs.armR.rotation.z = up + talk * g * (0.3 + Math.sin(t * 5) * 0.15);
+      limbs.armL.rotation.x = -1.25 - steer * 0.18;
+      limbs.armR.rotation.x = -1.25 + steer * 0.18;
+      limbs.armL.rotation.z = -0.18;
+      limbs.armR.rotation.z = 0.18;
 
-    // Kafa: yürürken hafif sallanma, dururken etrafa bakınma, konuşurken sallanma, havada yukarı bakış
-    head.position.y = HEAD_Y + br * 0.006 * idle + Math.abs(Math.sin(phase + 0.5)) * 0.015 * sm * g;
-    head.rotation.z = Math.sin(phase + 0.8) * 0.05 * sm + idle * (Math.sin(t * 1.3) * 0.03 + Math.sin(t * 0.47) * 0.02) + talk * Math.sin(t * 9) * 0.07;
-    head.rotation.x = Math.sin(phase * 2) * 0.025 * sm + talk * Math.sin(t * 11) * 0.05 + air * (vy > 0 ? -0.15 : 0.1) + (dashing ? -0.45 : 0);
-    head.rotation.y = (Math.sin(t * 0.6) * 0.1 + Math.sin(t * 1.1 + 1) * 0.05) * idle * (1 - talk * 0.6) * g;
+      head.position.y = HEAD_Y + br * 0.005;
+      head.rotation.y = -steer * 0.35;
+      head.rotation.z = -steer * 0.08;
+      head.rotation.x = 0;
+    } else {
+      // Gövde: yürürken zıplama, yalpalama, öne eğilme; takla ve atılma (dash)
+      const celebHop = celebT > 0 ? Math.abs(Math.sin((1 - celebT / 0.78) * Math.PI * 2)) * 0.45 : 0;
+      const flipAngle = flipT > 0 ? (1 - flipT / 0.42) * Math.PI * 2 : 0;
+      lean += ((dashing ? 0.62 : grounded ? sm * 0.13 : 0.05) - lean) * k(12);
+      body.position.y = Math.abs(Math.sin(phase)) * 0.075 * sm * g + celebHop;
+      body.rotation.x = lean + flipAngle;
+      body.rotation.z = Math.sin(phase) * 0.05 * sm * g + (celebT > 0 ? Math.sin(t * 20) * 0.12 : 0);
+      body.scale.set(1 + sk * 0.55 - breath * 0.4, 1 - sk + breath, 1 + sk * 0.55 - breath * 0.4);
+
+      // Bacaklar: yürüyüş salınımı, ayak kalkışı; havada toplu
+      const sw = Math.sin(phase) * 0.9 * sm * g;
+      limbs.legL.rotation.x = sw + 0.5 * air;
+      limbs.legR.rotation.x = -sw - 0.3 * air;
+      limbs.legL.position.y = LEG_Y + Math.max(0, -Math.cos(phase)) * 0.05 * sm * g;
+      limbs.legR.position.y = LEG_Y + Math.max(0, Math.cos(phase)) * 0.05 * sm * g;
+
+      // Kollar: ters salınım, havada/kutlamada yukarı, atılmada geriye, konuşurken küçük jest
+      const asw = Math.sin(phase) * 0.75 * sm * g;
+      const celebArm = celebT > 0 ? 2.4 : 0;
+      const up = Math.max(0.12 + 2.33 * airUp, celebArm);
+      limbs.armL.rotation.x = dashing ? 0.9 : -asw;
+      limbs.armR.rotation.x = dashing ? 0.9 : asw;
+      limbs.armL.rotation.z = -up;
+      limbs.armR.rotation.z = up + talk * g * (0.3 + Math.sin(t * 5) * 0.15);
+
+      // Kafa: yürürken hafif sallanma, dururken etrafa bakınma, konuşurken sallanma, havada yukarı bakış
+      head.position.y = HEAD_Y + br * 0.006 * idle + Math.abs(Math.sin(phase + 0.5)) * 0.015 * sm * g;
+      head.rotation.z = Math.sin(phase + 0.8) * 0.05 * sm + idle * (Math.sin(t * 1.3) * 0.03 + Math.sin(t * 0.47) * 0.02) + talk * Math.sin(t * 9) * 0.07;
+      head.rotation.x = Math.sin(phase * 2) * 0.025 * sm + talk * Math.sin(t * 11) * 0.05 + air * (vy > 0 ? -0.15 : 0.1) + (dashing ? -0.45 : 0);
+      head.rotation.y = (Math.sin(t * 0.6) * 0.1 + Math.sin(t * 1.1 + 1) * 0.05) * idle * (1 - talk * 0.6) * g;
+    }
 
     // Aksesuar animasyonları (pervane, pelerin, kanat, roket)
     if (hat.userData.spinProp) hat.userData.spinProp.rotation.y += dt * (8 + sm * 10 + air * 8);
