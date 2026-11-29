@@ -91,6 +91,21 @@
   font-size: 34px;
   transition: transform .12s ease;
 }
+.gr-kok .gr-pist {
+  position: absolute;
+  bottom: 88px;
+  left: 10px;
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  background: linear-gradient(160deg, #ffca28, #ff9800);
+  border: 3px solid #fff;
+  box-shadow: var(--gr-golge);
+  display: grid;
+  place-items: center;
+  font-size: 34px;
+  transition: transform .12s ease;
+}
 .gr-kok .gr-sur {
   position: absolute;
   bottom: 10px;
@@ -354,10 +369,11 @@
   .gr-statlar { padding: 5px 10px; }
   .gr-kok .gr-sur { height: 56px; font-size: 26px; padding: 0 18px; left: 82px; }
   .gr-kok .gr-zar { width: 56px; height: 56px; font-size: 28px; }
+  .gr-kok .gr-pist { width: 56px; height: 56px; font-size: 28px; bottom: 76px; }
 }
 @media (hover: hover) and (pointer: fine) {
   .gr-kok .gr-sec:hover, .gr-kok .gr-sekme:hover { filter: brightness(1.04); }
-  .gr-kok .gr-kapat:hover, .gr-kok .gr-zar:hover, .gr-kok .gr-sur:hover { transform: scale(1.04); }
+  .gr-kok .gr-kapat:hover, .gr-kok .gr-zar:hover, .gr-kok .gr-sur:hover, .gr-kok .gr-pist:hover { transform: scale(1.04); }
 }
 
 @keyframes gr-belir { from { opacity: 0; } to { opacity: 1; } }

@@ -392,7 +392,7 @@ export function createCar(initialCfg) {
     bounceT = 0.35;
   }
 
-  function animate({ speed = 0, steer = 0, throttle = 0, braking = false, boosting = false, wheelSpin = 0 } = {}, dt = 0.016) {
+  function animate({ speed = 0, steer = 0, throttle = 0, braking = false, boosting = false, wheelSpin = 0, roadPitch = 0 } = {}, dt = 0.016) {
     animTime += dt;
     const k = r => 1 - Math.exp(-r * dt);
 
@@ -414,7 +414,7 @@ export function createCar(initialCfg) {
     const targetRoll = -steer * 0.08 * Math.min(1, Math.abs(speed) + 0.25);
     pitchSmooth += (targetPitch - pitchSmooth) * k(12);
     rollSmooth += (targetRoll - rollSmooth) * k(12);
-    chassisPivot.rotation.x = pitchSmooth;
+    chassisPivot.rotation.x = pitchSmooth - roadPitch;
     chassisPivot.rotation.z = rollSmooth;
 
     // Fren lambaları

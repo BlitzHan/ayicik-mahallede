@@ -1,0 +1,172 @@
+/* Ayıcık Mahallede — Pist Seçim Ekranı (okumasız, büyük ikonlu ve harita silüetli). Tüm sınıflar "ps-" önekli. */
+
+.ps-kok {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding:
+    max(14px, env(safe-area-inset-top, 0px))
+    max(14px, env(safe-area-inset-right, 0px))
+    max(14px, env(safe-area-inset-bottom, 0px))
+    max(14px, env(safe-area-inset-left, 0px));
+  background: rgba(18, 42, 74, .46);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  font-family: ui-rounded, "SF Pro Rounded", "Nunito", system-ui, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  animation: ps-belir .22s ease-out backwards;
+}
+.ps-kok.ps-kapaniyor { animation: ps-cikis .2s ease-in forwards; }
+.ps-kok *, .ps-kok *::before, .ps-kok *::after { box-sizing: border-box; }
+
+.ps-kutu {
+  position: relative;
+  width: min(820px, 96vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 22px 22px;
+  border-radius: 34px;
+  background:
+    radial-gradient(circle at 12% 10%, rgba(255, 255, 255, .7) 0 9%, transparent 9.3%),
+    radial-gradient(circle at 88% 92%, rgba(255, 232, 130, .6) 0 8%, transparent 8.3%),
+    linear-gradient(160deg, #dff4ff 0%, #fff7df 55%, #ffe6cc 100%);
+  box-shadow: 0 10px 0 rgba(20, 48, 90, .18), 0 22px 46px rgba(14, 30, 62, .35);
+  animation: ps-zipla-in .32s cubic-bezier(.2, .9, .3, 1.15) backwards;
+}
+
+.ps-baslik {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: clamp(28px, 4.5vmin, 38px);
+  font-weight: 900;
+  color: #3a2a14;
+}
+
+.ps-kapat {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 0;
+  background: #fff;
+  color: #4c5d7a;
+  font-size: 30px;
+  font-weight: 900;
+  box-shadow: 0 5px 0 rgba(40, 70, 130, .14), 0 8px 18px rgba(40, 70, 130, .2);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.ps-kapat:active { transform: scale(.93); }
+
+.ps-kartlar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+}
+
+.ps-kart {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px 14px;
+  border-radius: 26px;
+  border: 4px solid #fff;
+  color: #fff;
+  box-shadow: 0 7px 0 rgba(0, 0, 0, .18), 0 14px 24px rgba(0, 0, 0, .16);
+  cursor: pointer;
+  transition: transform .13s ease, box-shadow .13s ease;
+}
+.ps-kart:active { transform: translateY(4px) scale(.97); box-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
+.ps-kart.ps-aktif {
+  box-shadow: 0 0 0 6px #43c463, 0 8px 0 rgba(0, 0, 0, .18), 0 14px 28px rgba(67, 196, 99, .45);
+}
+.ps-kart.ps-aktif::after {
+  content: "⭐";
+  position: absolute;
+  top: -12px;
+  right: -8px;
+  font-size: 30px;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .25));
+}
+
+.ps-kart-emoji {
+  font-size: clamp(38px, 6.5vmin, 54px);
+  line-height: 1;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .22));
+}
+
+.ps-harita {
+  width: 100%;
+  max-width: 160px;
+  height: 76px;
+  background: rgba(255, 255, 255, .24);
+  border-radius: 16px;
+  padding: 4px;
+}
+.ps-harita svg { width: 100%; height: 100%; display: block; }
+
+.ps-rozetler {
+  display: flex;
+  gap: 6px;
+  font-size: 22px;
+  background: rgba(255, 255, 255, .26);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.ps-kart-ad {
+  font-size: 16px;
+  font-weight: 800;
+  text-shadow: 0 2px 3px rgba(0, 0, 0, .22);
+}
+
+.ps-mahalle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 62px;
+  padding: 0 26px;
+  border: 3px solid #fff;
+  border-radius: 999px;
+  background: linear-gradient(160deg, #66bb6a, #43a047);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 900;
+  box-shadow: 0 6px 0 #2e7d32, 0 10px 20px rgba(0, 0, 0, .2);
+  cursor: pointer;
+}
+.ps-mahalle:active { transform: translateY(3px) scale(.97); }
+.ps-mahalle small { font-size: 16px; font-weight: 800; }
+
+@media (orientation: portrait), (max-width: 620px) {
+  .ps-kartlar { grid-template-columns: 1fr; }
+  .ps-kart { flex-direction: row; justify-content: space-between; padding: 10px 14px; }
+  .ps-harita { max-width: 110px; height: 56px; }
+  .ps-kart-ad { display: none; }
+}
+@media (max-height: 420px) {
+  .ps-kutu { padding: 14px 16px; gap: 10px; }
+  .ps-harita { height: 58px; }
+  .ps-kart { padding: 10px; gap: 5px; }
+  .ps-mahalle { min-height: 52px; font-size: 22px; }
+}
+
+@keyframes ps-belir { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ps-cikis { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ps-zipla-in { from { transform: scale(.86); opacity: 0; } to { transform: scale(1); opacity: 1; } }

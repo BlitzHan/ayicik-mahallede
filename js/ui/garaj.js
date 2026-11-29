@@ -51,7 +51,12 @@ async function baslat(o, resolve) {
   surBtn.setAttribute('aria-label', 'Arabaya bin ve sür');
   basGeribildirimi(surBtn);
 
-  sahneAlan.append(dondurIpucu, zarBtn, surBtn);
+  const pistBtn = el('button', 'gr-pist', '🏁');
+  pistBtn.type = 'button';
+  pistBtn.setAttribute('aria-label', 'Pist seç');
+  basGeribildirimi(pistBtn);
+
+  sahneAlan.append(dondurIpucu, zarBtn, surBtn, pistBtn);
 
   let dragId = null, lastX = 0;
   sahneAlan.addEventListener('pointerdown', (e) => {
@@ -264,7 +269,7 @@ async function baslat(o, resolve) {
   addEventListener('resize', kaydir);
 
   let bitti = false;
-  function kapat(drive = false) {
+  function kapat(drive = false, pickTrack = false) {
     if (bitti) return;
     bitti = true;
     removeEventListener('keydown', tus, true);
@@ -275,17 +280,18 @@ async function baslat(o, resolve) {
       kok.remove();
       ov.birak();
       if (cam) cam.clearViewOffset();
-      resolve({ drive });
+      resolve({ drive, pickTrack });
     }, 230);
   }
   function tus(e) {
     e.stopPropagation();
-    if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'Esc')) kapat(false);
+    if (e.type === 'keydown' && (e.key === 'Escape' || e.key === 'Esc')) kapat(false, false);
   }
   addEventListener('keydown', tus, true);
   addEventListener('keyup', tus, true);
-  kapatBtn.addEventListener('click', () => kapat(false));
-  surBtn.addEventListener('click', () => kapat(true));
+  kapatBtn.addEventListener('click', () => kapat(false, false));
+  surBtn.addEventListener('click', () => kapat(true, false));
+  pistBtn.addEventListener('click', () => kapat(false, true));
 
   guvenli(() => o.speak && o.speak('Arabanı nasıl süsleyelim?'));
 }

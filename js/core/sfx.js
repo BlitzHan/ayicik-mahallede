@@ -190,6 +190,13 @@ const EFEKT = {
     tone(680, t, 0.05, { type: 'triangle', gain: 0.2, to: 980 });
     tone(880, t + 0.065, 0.06, { type: 'triangle', gain: 0.18, to: 1240 });
   },
+  boostPad(t) {
+    [72, 76, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.045, 0.09, { type: 'triangle', gain: 0.18 }));
+    noise(t, 0.25, { gain: 0.16, type: 'bandpass', freq: 650, to: 2800, q: 1.3 });
+  },
+  lap(t) {
+    [72, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.08, i === 2 ? 0.34 : 0.12, { type: 'triangle', gain: 0.24 }));
+  },
 };
 
 const lastPlay = {};
@@ -223,6 +230,11 @@ const PARCALAR = {
     bpm: 100, root: 69, bassRoot: 45, lead: 'triangle', bassType: 'triangle', leadGain: 0.08, lp: 1800,
     mel: [0, _, 4, 5, 7, _, 5, 4, 5, _, 4, 2, 0, _, _, _, 2, _, 4, 5, 7, _, 9, 7, 5, 4, 2, 4, 0, _, _, _],
     bass: [0, _, 7, 7, 0, _, 7, 7, 5, _, 12, 12, 7, _, 14, 14, 0, _, 7, 7, 0, _, 7, 7, 5, _, 7, _, 0, _, 7, 7],
+  },
+  yaris: {  // enerjik Mario Kart tarzı yarış melodisi
+    bpm: 138, root: 72, bassRoot: 48, lead: 'square', bassType: 'triangle', leadGain: 0.065, lp: 2800,
+    mel: [0, 4, 7, _, 9, 7, 4, _, 5, 9, 12, _, 11, 9, 7, _, 4, 7, 12, _, 14, 12, 9, _, 7, _, 5, 4, 2, _, 0, _],
+    bass: [0, _, 7, _, 0, _, 7, _, 5, _, 12, _, 5, _, 12, _, 0, _, 7, _, 9, _, 4, _, 7, _, 2, _, 0, _, 7, _],
   },
 };
 

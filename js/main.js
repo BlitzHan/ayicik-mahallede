@@ -9,10 +9,13 @@ import { normalizeContent } from './core/content.js';
 import { createInput } from './engine/input.js';
 import { createBody, stepBody, updateMovers, rayHit, groundHeightAt, TUNING } from './engine/physics.js';
 import { createCarBody, stepCar } from './engine/carPhysics.js';
+import { stepTrackCar } from './engine/trackPhysics.js';
 import { createBear, collapse, toon } from './world/bear.js';
 import { createCar } from './world/car.js';
+import { buildTrack } from './world/tracks.js';
 import { openWardrobe } from './ui/gardrop.js';
 import { openGarage } from './ui/garaj.js';
+import { openTrackPicker } from './ui/pistSec.js';
 import { buildWorld, REGIONS, GROUND } from './world/world.js';
 import { emojiSprite, npcModel, emojiTexture, cat, bird } from './world/props.js';
 import { createParticles } from './world/particles.js';
@@ -57,6 +60,8 @@ let content = null;
 let player = null, body = null;
 let car = null, carBody = null, carCollider = null;
 let inCar = false, garageOpen = false;
+let activeTrack = null, savedMahalleState = null;
+let lapState = { lap: 1, total: 3, cp: 0 };
 let carTrailT = 0, wasBrakingHard = false;
 let npcs = [];                // {def, model, x, z, gorev, state}
 let collectibles = [];        // görev eşyaları
@@ -198,6 +203,7 @@ async function startGame() {
   garageOpen = false;
   wasBrakingHard = false;
   carTrailT = 0;
+  if (W.garage) { W.garage.parked = false; W.garage.doorOpen = 0; W.garage.lastReward = -99; }
   syncCarCollider();
   input.setMode('walk');
   sfx.setEngine(false);
@@ -252,6 +258,7 @@ function waitUntil(fn, max) {
 }
 
 function backToTitle() {
+  if (activeTrack) leaveTrack();
   inGame = false; busy = false; inCar = false; garageOpen = false;
   input.setMode('walk');
   sfx.setEngine(false);
@@ -841,12 +848,26 @@ function exitCar() {
     [-cy * 1.65, sy * 1.65],
     [-sy * 1.85, -cy * 1.85],
     [sy * 1.85, cy * 1.85],
+    [-sy * 2.5, -cy * 2.5],
   ];
+  const canStand = (x, z, y) => {
+    for (const c of W.colliders) {
+      if (c.island || c.solid === false || c.carSelf) continue;
+      const top = c.type === 'cyl' ? c.y1 : c.max.y;
+      if (top <= y + 0.05) continue;
+      const rr = TUNING.radius + 0.1;
+      const inside = c.type === 'cyl'
+        ? Math.hypot(x - c.x, z - c.z) < c.r + rr
+        : x > c.min.x - rr && x < c.max.x + rr && z > c.min.z - rr && z < c.max.z + rr;
+      if (inside) return false;
+    }
+    return true;
+  };
   let chosen = null;
   for (const [ox, oz] of candidates) {
     const x = carBody.pos.x + ox, z = carBody.pos.z + oz;
     const g = groundHeightAt(W.colliders, x, z, carBody.pos.y + 1.0, TUNING.radius);
-    if (g.collider && g.y >= GROUND - 0.6 && freeSpot(x, z)) {
+    if (g.collider && g.y >= GROUND - 0.6 && canStand(x, z, g.y)) {
       chosen = { x, y: g.y, z };
       break;
     }
@@ -895,12 +916,146 @@ function smashCrate(sc) {
   spawnBurstCoins(sc.x, sc.y + 0.7, sc.z, sc.coins || 3);
 }
 
+function updateLapHud() {
+  const el = $('tur-sayac');
+  if (el) el.textContent = `🏁 ${lapState.lap}/${lapState.total}`;
+}
+
+function enterTrack(trackId) {
+  if (!inGame || !car || !carBody) return;
+  endNpcSpeech();
+  stopSpeak();
+  sfx.setEngine(false);
+  input.showAction(null);
+
+  if (!activeTrack) {
+    savedMahalleState = {
+      carPos: { ...carBody.pos },
+      carYaw: carBody.yaw,
+      bodyPos: { ...body.pos },
+      bodyFacing: body.facing,
+    };
+  } else {
+    activeTrack.dispose();
+  }
+
+  activeTrack = buildTrack(trackId);
+  activeTrack.scene.add(car.group);
+  activeTrack.scene.add(car.shadow);
+  activeTrack.scene.add(player.group);
+  castShadows(car.group);
+  castShadows(player.group);
+
+  carBody.pos.x = activeTrack.startPos.x;
+  carBody.pos.y = activeTrack.startPos.y;
+  carBody.pos.z = activeTrack.startPos.z;
+  carBody.yaw = activeTrack.startYaw;
+  carBody.speed = 0;
+  carBody.vy = 0;
+  carBody.steer = 0;
+  carBody.roadPitch = 0;
+  carBody.boostTimer = 0;
+  carBody.boostCd = 0;
+  carBody.grounded = true;
+  wasBrakingHard = false;
+  carTrailT = 0;
+
+  inCar = true;
+  input.setMode('car');
+  document.body.classList.add('pistte');
+  $('yardim-dugme').hidden = true;
+  $('mahalle-dugme').hidden = false;
+  $('gorev-sayac').hidden = true;
+
+  lapState = { lap: 1, total: 3, cp: 0 };
+  updateLapHud();
+  $('tur-sayac').hidden = false;
+
+  camYaw = carBody.yaw + Math.PI;
+  lastManualCam = time - 5;
+  lastProgress = time;
+
+  sfx.music(activeTrack.def.music || 'yaris');
+  sfx.play('carStart');
+  activeTrack.fx.burst('confetti', carBody.pos.x, carBody.pos.y + 1.5, carBody.pos.z, 36);
+  const banner = document.createElement('div');
+  banner.className = 'bolge-adi';
+  banner.textContent = `${activeTrack.def.emoji} ${activeTrack.def.ad}`;
+  document.body.appendChild(banner);
+  setTimeout(() => banner.remove(), 2700);
+  speak(activeTrack.def.soz);
+}
+
+function leaveTrack() {
+  if (!activeTrack) return;
+  sfx.setEngine(false);
+  activeTrack.dispose();
+  activeTrack = null;
+
+  scene.add(car.group);
+  scene.add(car.shadow);
+  scene.add(player.group);
+  castShadows(car.group);
+  castShadows(player.group);
+
+  if (savedMahalleState) {
+    Object.assign(carBody.pos, savedMahalleState.carPos);
+    carBody.yaw = savedMahalleState.carYaw;
+    Object.assign(body.pos, savedMahalleState.bodyPos);
+    body.facing = savedMahalleState.bodyFacing;
+    savedMahalleState = null;
+  }
+  carBody.speed = 0;
+  carBody.vy = 0;
+  carBody.roadPitch = 0;
+  body.vel.x = body.vel.y = body.vel.z = 0;
+
+  inCar = false;
+  input.setMode('walk');
+  syncCarCollider();
+  document.body.classList.remove('pistte');
+  $('yardim-dugme').hidden = false;
+  $('mahalle-dugme').hidden = true;
+  $('tur-sayac').hidden = true;
+  showTask(npcs.find(n => n.active));
+
+  camYaw = body.facing + Math.PI;
+  lastManualCam = time - 5;
+  sfx.music(currentRegion?.music || 'mahalle');
+  sfx.play('pop');
+}
+
+async function openTrackPickerNow() {
+  if (!inGame || busy) return;
+  endNpcSpeech();
+  stopSpeak();
+  sfx.setEngine(false);
+  input.showAction(null);
+  busy = true; input.reset();
+  $('hud').hidden = true;
+  $('kontroller').hidden = true;
+  let picked = null;
+  try {
+    picked = await openTrackPicker({ currentTrack: activeTrack?.id || null, sfx, speak });
+  } finally {
+    if (inGame) { $('hud').hidden = false; $('kontroller').hidden = false; }
+    busy = false; input.reset();
+  }
+  if (!inGame || !picked) return;
+  if (picked === 'mahalle') leaveTrack();
+  else enterTrack(picked);
+}
+
 function nearestInteractable() {
   const p = body.pos; let best = null, bd = Infinity;
   const consider = (d, item) => { if (d < bd) { bd = d; best = item; } };
   for (const n of npcs) { const d = Math.hypot(p.x - n.x, p.z - n.z); if (d < 2.6) consider(d, { kind: 'npc', n, icon: '💬', label: 'Konuş' }); }
   for (const s of W.stones) { const d = Math.hypot(p.x - s.x, p.z - s.z); if (d < 2.4) consider(d, { kind: 'stone', s, icon: '🧩', label: 'Bulmaca' }); }
   if (W.wardrobe) { const d = Math.hypot(p.x - W.wardrobe.x, p.z - W.wardrobe.z); if (d < 2.4) consider(d, { kind: 'wardrobe', icon: '👕', label: 'Gardırop' }); }
+  if (W.trackGate) { const d = Math.hypot(p.x - W.trackGate.x, p.z - W.trackGate.z); if (d < 2.6) consider(d, { kind: 'trackGate', icon: '🏁', label: 'Pist seç' }); }
+  if (inCar && W.garage && Math.abs(p.x - W.garage.x) < W.garage.halfW && Math.abs(p.z - W.garage.z) < W.garage.halfD) {
+    consider(0.5, { kind: 'garage', icon: '🔧', label: 'Araba Garajı' });
+  }
   if (!inCar && carBody) {
     const d = Math.hypot(p.x - carBody.pos.x, p.z - carBody.pos.z);
     if (d < 2.9 && Math.abs(p.y - carBody.pos.y) < 1.6) consider(d, { kind: 'car', icon: '🚗', label: 'Arabaya bin' });
@@ -949,23 +1104,25 @@ async function openGarageNow() {
   stopSpeak();
   sfx.setEngine(false);
   input.showAction(null);
-  if (!inCar) summonCarNearPlayer();
-  const cd = camDist, cp = camPitch, cy = camYaw;
+  if (!inCar && !activeTrack) summonCarNearPlayer();
+  const cd = camDist, cp = camPitch, cy = camYaw, savedYaw = carBody.yaw;
   busy = true; garageOpen = true; input.reset(); camDist = 4.2; camPitch = 0.24;
   $('hud').hidden = true;
   $('kontroller').hidden = true;
   const p = carBody.pos;
-  let bestYaw = camYaw, bestHit = -1;
-  for (const off of [0, Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
-    const y = cy + off;
-    const h = rayHit(W.camRay, p.x, p.y + 1.1, p.z, Math.sin(y) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(y) * Math.cos(camPitch), 4.6);
-    if (h > bestHit) { bestHit = h; bestYaw = y; }
-    if (h >= 4.4) break;
+  if (!activeTrack) {
+    let bestYaw = camYaw, bestHit = -1;
+    for (const off of [0, Math.PI, Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4]) {
+      const y = cy + off;
+      const h = rayHit(W.camRay, p.x, p.y + 1.1, p.z, Math.sin(y) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(y) * Math.cos(camPitch), 4.6);
+      if (h > bestHit) { bestHit = h; bestYaw = y; }
+      if (h >= 4.4) break;
+    }
+    camYaw = bestYaw;
   }
-  camYaw = bestYaw;
   carBody.yaw = camYaw + 0.55;
   carBody.speed = 0;
-  let res = { drive: false };
+  let res = { drive: false, pickTrack: false };
   try {
     res = await openGarage({
       car, store, sfx, speak, camera, progress,
@@ -976,9 +1133,13 @@ async function openGarageNow() {
     }) || res;
   } finally {
     if (inGame) { $('hud').hidden = false; $('kontroller').hidden = false; }
-    camDist = cd; camPitch = cp; camYaw = cy; garageOpen = false; busy = false; input.reset(); updateHud();
+    camDist = cd; camPitch = cp; camYaw = cy;
+    if (activeTrack) carBody.yaw = savedYaw;
+    garageOpen = false; busy = false; input.reset(); updateHud();
   }
-  if (inGame && res.drive && !inCar) enterCar();
+  if (!inGame) return;
+  if (res.pickTrack) openTrackPickerNow();
+  else if (res.drive && !inCar) enterCar();
 }
 
 async function interact(it) {
@@ -988,6 +1149,8 @@ async function interact(it) {
   if (it.kind === 'npc') await talkTo(it.n);
   else if (it.kind === 'stone') await useStone(it.s);
   else if (it.kind === 'wardrobe') await openWardrobeNow();
+  else if (it.kind === 'trackGate') await openTrackPickerNow();
+  else if (it.kind === 'garage') await openGarageNow();
   else if (it.kind === 'car') enterCar();
 }
 
@@ -1001,6 +1164,163 @@ function tick(dt, draw = true) {
   if (!inGame || !W) return;
 
   const inp = input.poll();
+
+  // ---------------- PİST MODU ----------------
+  if (activeTrack && car && carBody) {
+    if (inp.camDrag) { camYaw -= inp.camDrag * 0.008; lastManualCam = time; }
+    if (inp.camDragY) camPitch = Math.max(0.12, Math.min(0.85, camPitch + inp.camDragY * 0.004));
+    if (inp.recenter) { camYaw = carBody.yaw + Math.PI; lastManualCam = time - 5; }
+
+    const stats = car.getStats();
+    let proj = null;
+    if (!busy) {
+      proj = stepTrackCar(carBody, inp.car, stats, activeTrack, dt);
+      if (inp.car.hornPressed) {
+        sfx.play('carHorn');
+        car.triggerBounce();
+        activeTrack.fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 1.1, carBody.pos.z, 8);
+      }
+      if (carBody.boostStarted) {
+        sfx.play('carBoost');
+        activeTrack.fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 0.6, carBody.pos.z);
+        activeTrack.fx.burst('dust', carBody.pos.x, carBody.pos.y + 0.2, carBody.pos.z);
+      }
+      if (carBody.padBoosted) {
+        sfx.play('boostPad');
+        car.triggerBounce();
+        activeTrack.fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 0.5, carBody.pos.z, 14);
+      }
+      if (carBody.ramped) {
+        sfx.play('bounce');
+        activeTrack.fx.burst('sparkle', carBody.pos.x, carBody.pos.y + 0.4, carBody.pos.z, 14);
+      }
+      if (carBody.landed) {
+        sfx.play('land');
+        activeTrack.fx.burst('dust', carBody.pos.x, carBody.pos.y + 0.05, carBody.pos.z);
+      }
+      if (carBody.brakingHard && !wasBrakingHard) {
+        sfx.play('carBrake');
+        activeTrack.fx.burst('dust', carBody.pos.x, carBody.pos.y + 0.15, carBody.pos.z);
+      }
+      wasBrakingHard = carBody.brakingHard;
+      if (carBody.hitCrate) {
+        const cr = carBody.hitCrate;
+        cr.broken = true; cr.mesh.visible = false;
+        sfx.play('smash');
+        activeTrack.fx.burst('dust', cr.x, cr.y + 0.6, cr.z);
+        activeTrack.fx.burst('sparkle', cr.x, cr.y + 0.8, cr.z);
+        addCoins(cr.coins || 3);
+      }
+      for (const c of activeTrack.coins) {
+        if (c.taken) continue;
+        if (Math.hypot(carBody.pos.x - c.x, carBody.pos.z - c.z) < 1.6 && Math.abs(carBody.pos.y + 0.7 - c.y) < 1.8) {
+          c.taken = true;
+          playComboCoin();
+          addCoins(1);
+          activeTrack.fx.burst('sparkle', c.x, c.y, c.z, 8);
+        }
+      }
+
+      // Kontrol noktaları ve tur sayacı
+      const u = proj.u;
+      if (lapState.cp === 0 && u > 0.20 && u < 0.45) lapState.cp = 1;
+      else if (lapState.cp === 1 && u > 0.48 && u < 0.72) lapState.cp = 2;
+      else if (lapState.cp === 2 && u > 0.75 && u < 0.95) lapState.cp = 3;
+      else if (lapState.cp === 3 && u < 0.18) {
+        lapState.cp = 0;
+        if (lapState.lap < lapState.total) {
+          lapState.lap++;
+          updateLapHud();
+          sfx.play('lap');
+          addCoins(3);
+          activeTrack.fx.burst('confetti', carBody.pos.x, carBody.pos.y + 1.8, carBody.pos.z, 35);
+          speak(`${sayiSoz(lapState.lap)}. tur!`);
+        } else {
+          sfx.play('star');
+          addCoins(10);
+          activeTrack.fx.burst('confetti', carBody.pos.x, carBody.pos.y + 2.0, carBody.pos.z, 60);
+          const trophy = document.createElement('div');
+          trophy.className = 'yildiz-patlama';
+          trophy.textContent = '🏆';
+          document.body.appendChild(trophy);
+          setTimeout(() => trophy.remove(), 2300);
+          speak('Harika! Yarışı bitirdin! Şampiyonsun!');
+          lapState.lap = 1;
+          updateLapHud();
+          activeTrack.resetItems();
+        }
+      }
+
+      const normSp = Math.min(1, Math.abs(carBody.speed) / Math.max(1, stats.maxSpeed));
+      sfx.setEngine(true, normSp, inp.car.gas ? 1 : 0);
+      carTrailT -= dt;
+      if (carTrailT <= 0 && carBody.grounded && normSp > 0.35 && (stats.trail || Math.abs(carBody.steer) > 0.5 || carBody.boostTimer > 0)) {
+        carTrailT = 0.11;
+        const kind = carBody.boostTimer > 0 ? 'sparkle' : (stats.trail || 'dust');
+        activeTrack.fx.burst(kind, carBody.pos.x - Math.sin(carBody.yaw) * 0.7, carBody.pos.y + 0.18, carBody.pos.z - Math.cos(carBody.yaw) * 0.7, 3);
+      }
+    } else {
+      sfx.setEngine(false);
+      carBody.speed *= Math.max(0, 1 - dt * 10);
+      proj = activeTrack.projectXZ(carBody.pos.x, carBody.pos.z);
+    }
+
+    const normSp = Math.min(1, Math.abs(carBody.speed) / Math.max(1, stats.maxSpeed));
+    car.group.position.set(carBody.pos.x, carBody.pos.y, carBody.pos.z);
+    car.group.rotation.y = carBody.yaw;
+    car.animate({
+      speed: normSp,
+      steer: carBody.steer,
+      throttle: carBody.throttle,
+      braking: !!inp.car.brake && carBody.speed > 0.4,
+      boosting: carBody.boostTimer > 0,
+      wheelSpin: carBody.wheelSpin,
+      roadPitch: carBody.roadPitch || 0,
+    }, dt);
+    car.group.updateMatrixWorld(true);
+
+    car.seatAnchor.getWorldPosition(tmpV);
+    player.group.position.copy(tmpV);
+    player.group.rotation.y = carBody.yaw;
+    player.shadow.visible = false;
+    player.animate({
+      driving: true,
+      steer: carBody.steer,
+      throttle: carBody.throttle,
+      speed: normSp,
+      grounded: carBody.grounded,
+      vy: carBody.vy,
+      talking: false,
+    }, dt);
+
+    const gy = proj ? proj.y : carBody.pos.y;
+    car.shadow.position.set(carBody.pos.x, gy + 0.04, carBody.pos.z);
+    car.shadow.rotation.z = -carBody.yaw;
+    const hgt = Math.max(0, carBody.pos.y - gy);
+    car.shadow.scale.set(Math.max(0.4, 1 - hgt * 0.12), Math.max(0.55, 1.38 * (1 - hgt * 0.12)), 1);
+    car.shadow.visible = true;
+
+    activeTrack.updateSun(carBody.pos.x, carBody.pos.y, carBody.pos.z);
+    activeTrack.animate(time, dt, camera);
+    activeTrack.fx.update(dt);
+
+    if (!busy && time - lastManualCam > 2.2 && Math.abs(carBody.speed) > 0.3) {
+      let dy = carBody.yaw + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      camYaw += dy * Math.min(1, dt * 4.2);
+    }
+    const ct = garageOpen
+      ? tmpV.set(carBody.pos.x, carBody.pos.y + 0.85, carBody.pos.z)
+      : tmpV.set(carBody.pos.x, carBody.pos.y + 1.35, carBody.pos.z);
+    const cd = garageOpen ? camDist : 8.6;
+    const dx = Math.sin(camYaw) * Math.cos(camPitch), dy = Math.sin(camPitch), dz = Math.cos(camYaw) * Math.cos(camPitch);
+    camera.position.set(ct.x + dx * cd, Math.max(gy + 0.7, ct.y + dy * cd), ct.z + dz * cd);
+    camera.lookAt(ct.x, ct.y + 0.2, ct.z);
+
+    if (draw) renderer.render(activeTrack.scene, camera);
+    input.endFrame();
+    return;
+  }
+
   updateMovers(W.colliders, time);
 
   // Kamera girişi
@@ -1346,6 +1666,27 @@ function gameplay(dt) {
     nextAmbience = time + (r.id === 'sahil' ? 5 : 10) + Math.random() * 4;
   }
 
+  // Araba park garajı algılama ve ödül
+  if (W.garage && carBody) {
+    const g = W.garage;
+    const carInside = Math.abs(carBody.pos.x - g.x) < g.halfW && Math.abs(carBody.pos.z - g.z) < g.halfD;
+    const isParked = carInside && Math.abs(carBody.speed) < 1.6;
+    g.padMat.color.set(carInside ? '#76ff9b' : '#ffffff');
+    if (isParked && !g.parked) {
+      g.parked = true;
+      if (inCar && time - g.lastReward > 10) {
+        g.lastReward = time;
+        sfx.play('yes');
+        fx.burst('confetti', g.x, GROUND + 1.8, g.z, 36);
+        fx.burst('sparkle', g.x, GROUND + 1.0, g.z, 14);
+        addCoins(2);
+        if (!isSpeaking()) speak('Harika park ettin! Araban garajda güvende!');
+      }
+    } else if (!carInside && Math.hypot(carBody.pos.x - g.x, carBody.pos.z - g.z) > 3.6) {
+      g.parked = false;
+    }
+  }
+
   // Etkileşim düğmesi
   if (talkingNpc && Math.hypot(p.x - talkingNpc.x, p.z - talkingNpc.z) > 3.6) endNpcSpeech();
   const it = nearestInteractable();
@@ -1400,6 +1741,15 @@ function animateWorld(dt) {
   }
   animateFriends(dt);
   for (const it of collectibles) it.sprite.position.y = GROUND + 0.9 + Math.sin(time * 3 + it.phase) * 0.2;
+  if (W.garage && carBody) {
+    const g = W.garage;
+    const dBear = Math.hypot(body.pos.x - g.x, body.pos.z - (g.z - 0.8));
+    const dCar = Math.hypot(carBody.pos.x - g.x, carBody.pos.z - (g.z - 0.8));
+    const carInside = Math.abs(carBody.pos.x - g.x) < g.halfW && Math.abs(carBody.pos.z - g.z) < g.halfD;
+    const want = (dBear < 7.2 || (inCar && dCar < 7.8) || (!carInside && dCar < 4.5)) ? 1 : 0;
+    g.doorOpen += (want - g.doorOpen) * Math.min(1, dt * 6);
+    g.door.scale.y = Math.max(0.06, 1 - g.doorOpen * 0.94);
+  }
 }
 
 // ---------------- Başlat ----------------
@@ -1414,6 +1764,8 @@ async function boot() {
   $('ev-dugme').onclick = backToTitle;
   $('gardrop-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
   $('garaj-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openGarageNow(); });
+  $('pist-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openTrackPickerNow(); });
+  $('mahalle-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); leaveTrack(); });
   $('ses-dugme')?.addEventListener('pointerdown', e => {
     e.preventDefault();
     const next = !sfx.isMuted();
@@ -1437,7 +1789,7 @@ async function boot() {
 boot();
 
 // Hata ayıklama için
-window.__oyun = { get W() { return W; }, get body() { return body; }, get car() { return car; }, get carBody() { return carBody; }, get inCar() { return inCar; }, enterCar, exitCar, openGarageNow, store, get npcs() { return npcs; }, awardStar, renderer, scene, get fx() { return fx; },
+window.__oyun = { get W() { return W; }, get body() { return body; }, get car() { return car; }, get carBody() { return carBody; }, get inCar() { return inCar; }, get activeTrack() { return activeTrack; }, enterCar, exitCar, openGarageNow, enterTrack, leaveTrack, openTrackPickerNow, store, get npcs() { return npcs; }, awardStar, renderer, scene, get fx() { return fx; },
   // Pencere arka plandayken test için oyunu elle ilerlet (saniye)
   step(sec = 1) { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, false); renderer.render(scene, camera); },
 };

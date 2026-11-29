@@ -233,6 +233,7 @@ export function createInput() {
     mode = nextMode === 'car' ? 'car' : 'walk';
     if (walkWrap) walkWrap.hidden = mode === 'car';
     if (carWrap) carWrap.hidden = mode !== 'car';
+    document.body.classList.toggle('arabada', mode === 'car');
     reset();
   }
 

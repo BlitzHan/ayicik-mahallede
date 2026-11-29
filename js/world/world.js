@@ -19,11 +19,12 @@ export function buildWorld(scene) {
   const colliders = [];
   const W = {
     colliders, coins: [], stars: [], keys: [], chests: [], stones: [], npcSlots: {}, gates: [],
-    pads: [], islands: [], movers: [], spinners: [], birds: [], flags: [], photoFrames: [], wardrobe: null,
+    pads: [], islands: [], movers: [], spinners: [], birds: [], flags: [], photoFrames: [], wardrobe: null, garage: null,
     mushrooms: [], smashCrates: [],
     camOnly: [],                    // yalnız kamera ışını için engeller (ağaç yaprakları)
     regions: REGIONS, spawn: { x: 0, y: GROUND, z: 7 },
     carSpawn: { x: 3.6, y: GROUND, z: 7.4 },
+    trackGate: { x: 2.8, z: 11.4 },
   };
 
   // --- Gökyüzü, ışık, su ---
@@ -266,6 +267,64 @@ export function buildWorld(scene) {
   place(ward, -3.2, GROUND, -1.4, 0.3); addBox(-4.05, GROUND, -2.0, -2.35, GROUND + 2.3, -0.8);
   W.camOnly.push({ type: 'box', min: { x: -4.1, y: GROUND, z: -2.05 }, max: { x: -2.3, y: GROUND + 3.8, z: -0.75 } });
   W.wardrobe = { x: -3.2, z: -1.4 };
+  // Yarış Pisti Kapısı (damalı tak)
+  const trackGate = new THREE.Group();
+  for (const s of [-1.15, 1.15]) P.mesh(new THREE.CylinderGeometry(0.12, 0.14, 2.6, 8), '#ffffff', s, 1.3, 0, trackGate);
+  for (let i = 0; i < 6; i++) P.mesh(new THREE.BoxGeometry(0.42, 0.42, 0.24), i % 2 ? '#212121' : '#ffffff', -1.05 + i * 0.42, 2.55, 0, trackGate);
+  const tgFlag = P.emojiSprite('🏁', 0.95); tgFlag.position.set(0, 3.3, 0); trackGate.add(tgFlag);
+  place(trackGate, W.trackGate.x, GROUND, W.trackGate.z, -0.25);
+  // Araba Garajı (park alanı, otomatik kepenk kapılı)
+  const gx = -4.3, gz = 11.2;
+  const gar = new THREE.Group();
+  // Beton zemin ve ön rampa
+  P.mesh(new THREE.BoxGeometry(4.6, 0.08, 6.1), '#cfd8dc', 0, 0.04, -0.75, gar);
+  // Işıklı park alanı ('P')
+  const padTex = (() => {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 320;
+    const x = c.getContext('2d');
+    x.fillStyle = '#1976d2'; x.beginPath(); x.roundRect(8, 8, 240, 304, 24); x.fill();
+    x.strokeStyle = '#ffd54f'; x.lineWidth = 10; x.setLineDash([20, 14]);
+    x.strokeRect(22, 22, 212, 276);
+    x.fillStyle = '#ffffff'; x.font = 'bold 148px ui-rounded, system-ui, sans-serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText('P', 128, 168);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const padMat = new THREE.MeshBasicMaterial({ map: padTex });
+  const garPad = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.2), padMat);
+  garPad.rotation.x = -Math.PI / 2;
+  garPad.position.set(0, 0.09, -0.05);
+  gar.add(garPad);
+  // Yan ve arka duvarlar + ön üst kiriş
+  for (const s of [-1, 1]) {
+    P.mesh(new THREE.BoxGeometry(0.35, 2.75, 4.6), '#fff3e0', s * 2.15, 1.375, 0, gar);
+    P.mesh(new THREE.BoxGeometry(0.06, 0.28, 4.5), '#1e88e5', s * 2.34, 1.5, 0, gar);
+    P.mesh(new THREE.BoxGeometry(0.06, 0.14, 4.5), '#ffd54f', s * 2.34, 1.25, 0, gar);
+  }
+  P.mesh(new THREE.BoxGeometry(4.6, 2.75, 0.35), '#fff3e0', 0, 1.375, 2.15, gar);
+  P.mesh(new THREE.BoxGeometry(4.6, 0.48, 0.36), '#1e88e5', 0, 2.55, -2.15, gar);
+  // Eğimli kırmızı çatı + P tabelası
+  P.mesh(new THREE.BoxGeometry(4.95, 0.25, 5.0), '#e53935', 0, 2.86, 0, gar);
+  P.mesh(new THREE.BoxGeometry(3.8, 0.42, 4.2), '#d32f2f', 0, 3.18, 0, gar);
+  const pSign = P.emojiSprite('🅿️', 1.15); pSign.position.set(0, 3.9, -2.15); gar.add(pSign);
+  // İç mekan: yedek lastik, alet panosu ve tavan lambası
+  const spare = P.mesh(new THREE.TorusGeometry(0.35, 0.12, 8, 16), '#263238', -1.05, 1.35, 1.92, gar);
+  P.mesh(new THREE.BoxGeometry(1.1, 0.75, 0.08), '#42a5f5', 1.0, 1.45, 1.94, gar);
+  P.mesh(new THREE.BoxGeometry(0.85, 0.14, 0.06), '#ffd54f', 1.0, 1.55, 1.97, gar);
+  P.mesh(new THREE.SphereGeometry(0.22, 10, 8), toon('#fff59d', { emissive: '#fbc02d' }), 0, 2.66, 0, gar);
+  // Otomatik kepenk kapısı (üst kirişten aşağı doğru ölçeklenir)
+  const garDoor = new THREE.Group();
+  garDoor.position.set(0, 2.35, -2.14);
+  for (let i = 0; i < 5; i++) {
+    P.mesh(new THREE.BoxGeometry(3.88, 0.42, 0.08), i % 2 ? '#eceff1' : '#cfd8dc', 0, -0.24 - i * 0.46, 0, garDoor);
+  }
+  collapse(garDoor);
+  gar.add(garDoor);
+  place(gar, gx, GROUND, gz);
+  addBox(gx - 2.35, GROUND, gz - 2.3, gx - 1.95, GROUND + 3.0, gz + 2.3, { camera: false });
+  addBox(gx + 1.95, GROUND, gz - 2.3, gx + 2.35, GROUND + 3.0, gz + 2.3, { camera: false });
+  addBox(gx - 2.35, GROUND, gz + 1.95, gx + 2.35, GROUND + 3.0, gz + 2.35, { camera: false });
+  W.garage = { x: gx, z: gz, halfW: 1.8, halfD: 1.95, door: garDoor, pad: garPad, padMat, doorOpen: 0, parked: false, lastReward: -99 };
   // Gizli yıldız: sandık kuleleri
   for (const [x, z, n] of [[7, 5, 1], [8.8, 6.8, 2], [7, 8.6, 3]]) {
     for (let k = 0; k < n; k++) place(P.crate(1.2), x, GROUND + k * 1.2, z);
@@ -277,13 +336,13 @@ export function buildWorld(scene) {
   addStone('mahalle', 2, 12, -6);
   addMushroom(-10.5, -2.5, '#ff5252');
   addMushroom(5.5, 2.5, '#ab47bc');
-  addSmashCrate('mahalle', -4.2, 6.2, 4);
+  addSmashCrate('mahalle', -8.0, 6.2, 4);
   addSmashCrate('mahalle', 4.5, 1.5, 3);
   addSmashCrate('mahalle', -9.2, 7.5, 3);
   addSmashCrate('mahalle', 9.5, -2.5, 4);
   W.npcSlots.mahalle = [[-6.5, -1.2], [1.5, -5.5], [-12, 0.5], [12, 4]];
   coinsCircle(0, 1, 5, 10);
-  coinsLine(-3, 9, -11, 9.5, 5);
+  coinsLine(-7.8, 8.5, -12.4, 9.4, 4);
   addCoin(7, GROUND + 1.2 + 0.8, 5); addCoin(8.8, GROUND + 2.4 + 0.8, 6.8);
 
   // Köprüler
@@ -449,6 +508,7 @@ export function buildWorld(scene) {
     ...W.chests.map(c => c.mesh), ...W.gates.map(g => g.door.parent), ...W.spinners.map(s => s.obj),
     ...W.flags, ...W.birds.map(b => b.group), ...W.pads.map(p => p.mesh), ...W.photoFrames, boat,
     ...W.mushrooms.map(m => m.mesh), ...W.smashCrates.map(c => c.mesh),
+    W.garage.door, W.garage.pad,
   ]);
   mergeStatic(scene, dynamic);
 
@@ -467,6 +527,8 @@ export function buildWorld(scene) {
     if (isl.region === 'mahalle') {
       avoid.push(...pathSpots);
       avoid.push({ x: W.carSpawn.x, z: W.carSpawn.z, r: 2.2 });
+      avoid.push({ x: W.trackGate.x, z: W.trackGate.z, r: 2.0 });
+      avoid.push({ x: W.garage.x, z: W.garage.z - 0.6, r: 3.4 });
     }
     avoid.push({ x: W.spawn.x, z: W.spawn.z, r: 2 });
     decorateIsland(scene, { x: isl.x, z: isl.z, r: isl.r, ground: GROUND, seed: k + 1, avoid, density: strong ? 1 : 0.55 });
