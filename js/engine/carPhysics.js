@@ -1,6 +1,8 @@
 // Arcade araba sürüş fiziği: direksiyon, gaz, fren/geri, turbo, çarpışma ve mantar zıplaması.
 import { groundHeightAt } from './physics.js';
 
+import {FEEL} from './surfaces.js';
+
 export const CAR_TUNING = {
   radius: 0.72,
   height: 1.45,
@@ -95,12 +97,13 @@ export function stepCar(car, carInput, stats, colliders, dt) {
   }
 
   // Direksiyon yumuşatma
+  const feel = FEEL[car.surface] || FEEL.asfalt;
   const targetSteer = Math.max(-1, Math.min(1, carInput.steer || 0));
-  car.steer += (targetSteer - car.steer) * Math.min(1, dt * 14);
+  car.steer += (targetSteer - car.steer) * (1-Math.exp(-dt * 16 * feel.grip));
 
   // Turbo
   car.boostCd = Math.max(0, car.boostCd - dt);
-  if (carInput.boostPressed && car.boostCd <= 0) {
+  if (carInput.boostPressed && !carInput.brake && car.boostCd <= 0) {
     car.boostTimer = 0.75;
     car.boostCd = 1.6;
     car.boostStarted = true;
@@ -113,24 +116,31 @@ export function stepCar(car, carInput, stats, colliders, dt) {
   if (car.boostTimer > 0) car.boostTimer = Math.max(0, car.boostTimer - dt);
 
   const boosting = car.boostTimer > 0;
-  const maxFwd = stats.maxSpeed * (boosting ? 1.38 : 1);
-  const gas = !!carInput.gas;
+  const maxFwd = stats.maxSpeed * (boosting ? 1.38 : feel.top);
   const brake = !!carInput.brake;
+  const gas = !!carInput.gas && !brake;
+  if (!brake) car.reverseWait = 0;
   car.throttle = gas ? 1 : brake ? -1 : 0;
 
   if (gas) {
-    const accel = stats.accel * (boosting ? 1.6 : 1);
-    car.speed = Math.min(maxFwd, car.speed + accel * dt);
+    const accel = stats.accel * (boosting ? 1.6 : feel.accel);
+    // Zemin geçişinde ve turbo biterken hız bir karede kesilmesin.
+    car.speed = car.speed > maxFwd ? Math.max(maxFwd,car.speed - feel.brake * 11 * dt)
+      : Math.min(maxFwd, car.speed + accel * dt);
   } else if (brake) {
     if (car.speed > 0.4) {
       if (car.speed > 5.0) car.brakingHard = true;
-      car.speed = Math.max(0, car.speed - T.brakeDecel * dt);
+      car.speed = Math.max(0, car.speed - T.brakeDecel * feel.brake * dt);
+      car.reverseWait = .18;
+    } else if (car.reverseWait > 0) {
+      car.speed = 0;
+      car.reverseWait -= dt;
     } else {
-      car.speed = Math.max(-T.reverseMax, car.speed - stats.accel * 0.75 * dt);
+      car.speed = Math.max(-T.reverseMax, car.speed - stats.accel * feel.accel * 0.75 * dt);
     }
   } else {
-    if (car.speed > 0) car.speed = Math.max(0, car.speed - T.coastDecel * dt);
-    else if (car.speed < 0) car.speed = Math.min(0, car.speed + T.coastDecel * dt);
+    if (car.speed > 0) car.speed = Math.max(0, car.speed - T.coastDecel * feel.brake * dt);
+    else if (car.speed < 0) car.speed = Math.min(0, car.speed + T.coastDecel * feel.brake * dt);
   }
 
   // Direksiyon yön değişimi (sağa dönüş steer > 0 => ileri giderken yaw azalır)
@@ -138,7 +148,8 @@ export function stepCar(car, carInput, stats, colliders, dt) {
   if (absSp > 0.18 || (gas && Math.abs(car.steer) > 0.05)) {
     const dir = car.speed >= -0.05 ? 1 : -1;
     const factor = gas ? Math.max(0.35, Math.min(1, absSp / 2.6)) : Math.min(1, absSp / 2.6);
-    car.yaw -= car.steer * stats.turnRate * dir * factor * dt;
+    const control = 1 - .22 * Math.min(1,absSp/stats.maxSpeed)**2;
+    car.yaw -= car.steer * stats.turnRate * dir * factor * dt * feel.grip * control;
   }
 
   // Yatay hareket

@@ -54,8 +54,20 @@ void main() {
   float dn = d + 0.18 * sin(uTime * 0.9 + vWorld.x * 0.45 + vWorld.z * 0.37);
 
   // toon renk: kıyıdan 4 m boyunca açık turkuazdan derin maviye, 5 basamak
-  float q = floor(clamp(dn / 4.0, 0.0, 1.0) * 4.999) / 4.0;
+  float q = smoothstep(0.0, 9.5, dn);
   vec3 col = mix(uShallow, uDeep, q);
+  // Boğaz akıntıları: üç farklı dalga, görüş açısı ve kırılan güneş ışığı.
+  vec2 p = vWorld.xz;
+  vec3 V = normalize(cameraPosition-vWorld);
+  float wa = sin(dot(p,vec2(.73,2.7)) + uTime*1.32 + sin(p.x*1.82));
+  float wb = cos(dot(p,vec2(1.67,-3.44)) + uTime*1.43);
+  float wc = sin(p.y*7.4+wa*1.8+wb+uTime*1.75);
+  vec3 n = normalize(vec3(wa*.071 + wb*.052,1.,wb*.08 + wc*.085));
+  float fresnel = pow(1.-max(dot(n,V),0.),3.2);
+  col = mix(col,vec3(.53,.79,.94),fresnel*.65);
+  float sun = pow(max(0.,dot(reflect(-V,n),normalize(vec3(-.33,.43,-.8)))),64.);
+  col += sun*vec3(.99,.80,.52) + vec3(.013,.047,.056)*(wa+wb+wc);
+  col = mix(col,vec3(.78,.94,1.),.42*smoothstep(1.66,2.,wc+wa));
 
   // dalga tepelerinde hafif parlama
   col += vec3(0.05) * step(0.45, vWave);
@@ -63,7 +75,7 @@ void main() {
   // köpük: kıyıda ince çizgi + kıyıdan açılıp kapanan bant (0..0.9 m)
   float pulse = 0.5 + 0.5 * sin(uTime * 1.4 + (vWorld.x + vWorld.z) * 0.6);
   float edge = 0.35 + 0.55 * pulse;
-  float line1 = step(dn, 0.2);
+  float line1 = 1.-smoothstep(.09,.24,dn+.09*wc);
   float line2 = step(edge - 0.26, dn) * step(dn, edge);
   float foam = max(line1, line2) * step(dn, 0.9) * smoothstep(-0.65, -0.15, dn);
   col = mix(col, vec3(1.0), foam);
@@ -101,8 +113,8 @@ export function createWater(scene, { size = 500, level = 0, islands = [] } = {})
       uTime: { value: 0 },
       uIslands: { value: isl },
       uCount: { value: 0 },
-      uShallow: { value: new THREE.Color('#5fe1e6') },
-      uDeep: { value: new THREE.Color('#2f8fd8') },
+      uShallow: { value: new THREE.Color('#5de0ce') },
+      uDeep: { value: new THREE.Color('#126fac') },
     },
   ]);
 

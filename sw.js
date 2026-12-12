@@ -1,6 +1,7 @@
 // Çevrimdışı oynamak için: önce ağ, ağ yoksa önbellek. Sürüm değişince eski önbellek silinir.
-const CACHE = 'ayi-senlik-v1';
+const CACHE = 'ayi-sariyer-v3';
 const FILES = [
+  'js/engine/surfaces.js','js/world/iskele.js','js/world/sariyer.js',
   './', 'index.html', 'manifest.webmanifest', 'icerik/icerik.json',
   'css/senlik.css','js/ui/festival.js','js/world/festival.js','js/engine/trail.js','ses/konusma/liste.json',
   'css/oyun.css', 'css/bulmaca.css', 'css/panel.css', 'css/garaj.css', 'css/pist.css',
@@ -14,18 +15,34 @@ const FILES = [
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => Promise.all(FILES.map(f => c.add(f).catch(() => {})))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f,{cache:'reload'})))).then(() => self.skipWaiting()));
 });
+// Eski işçinin son ses isteği silinen önbelleği yeniden oluşturabilir.
+// Sonraki gezinmede de yalnızca kendi eski oyun önbelleklerini temizle.
+async function clearLegacy(){
+  const keys=await caches.keys();
+  await Promise.all(keys.filter(k=>/^ayi-(?:v|senlik-v|sariyer-v)\d+$/.test(k)&&k!==CACHE).map(k=>caches.delete(k)));
+}
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => /^ayi-(?:v|senlik-v)\d+$/.test(k) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(self.clients.claim().then(clearLegacy));
 });
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  e.respondWith(
-    // Yeni sürümle eski dosyalar karışmasın: tarayıcı önbelleği yerine sunucuya sorarak tazele
-    (e.request.mode === 'navigate' ? fetch(e.request) : fetch(e.request, { cache: 'no-cache' })).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+  const req=e.request;
+  if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
+  if (req.mode==='navigate') e.waitUntil(clearLegacy());
+  e.respondWith((async()=>{
+    const cache=await caches.open(CACHE);
+    try {
+      const res=await fetch(req,{cache:'no-cache'});
+      if (res.ok && res.status!==206) {
+        // Başarısız bir depolama, çevrimiçi yanıtı engellemez.
+        try { await cache.put(req,res.clone()); } catch {}
+      }
       return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+    } catch {
+      const cached=await cache.match(req,{ignoreSearch:true});
+      if (cached) return cached;
+      return req.mode==='navigate' ? (await cache.match('index.html') || Response.error()) : Response.error();
+    }
+  })());
 });

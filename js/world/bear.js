@@ -160,8 +160,32 @@ function shirtTexture(img) {
   return { tex, base };
 }
 
+// Kadifemsi kürk: taranmış, dikişsiz mikro doku ve kenara doğru yumuşayan ışık.
+let fleece;
+function plush(color) {
+  if(!fleece){
+    const c=document.createElement('canvas');c.width=c.height=192;
+    const g=c.getContext('2d');g.fillStyle='#eddfcb';g.fillRect(0,0,192,192);
+    let seed=39;
+    const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+    for(let i=0;i<4200;i++) {
+      const x=rnd()*192,y=rnd()*192;
+      g.strokeStyle=i%2?'#fff7ebbf':'#9c744557';g.lineWidth=.4+rnd();
+      g.beginPath();g.moveTo(x,y);g.lineTo(x+1.4*Math.cos(x*.14+y*.1),y+2+rnd()*4);g.stroke();
+    }
+    fleece=new THREE.CanvasTexture(c);
+    fleece.wrapS=fleece.wrapT=THREE.RepeatWrapping;fleece.repeat.set(2,1);
+  }
+  const mat=new THREE.MeshPhongMaterial({color,map:fleece,bumpMap:fleece,bumpScale:.012,specular:'#4e3722',shininess:7});
+  mat.onBeforeCompile=s=>{
+    s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',
+      'outgoingLight += vec3(.25,.128,.047) * pow(1.0 - max(0.0, dot(normal, normalize(vViewPosition))), 2.1);\n#include <opaque_fragment>');
+  };
+  return mat;
+}
+
 export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, olcek = 1, npc = false } = {}) {
-  const fur = npc ? toon(kurk) : toon(kurk).clone();
+  const fur = npc ? toon(kurk) : (olcek >= .99 ? plush(kurk) : toon(kurk).clone());
   const lightCol = new THREE.Color(kurk).lerp(new THREE.Color('#ffe7c4'), 0.6);
   const light = npc ? toon(lightCol) : toon(lightCol).clone();
   const earFur = npc ? fur : fur.clone();
@@ -171,7 +195,7 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
   const pupilMat = toon('#120c0a');
   const inMouth = toon('#7a2433');
   const blush = toon('#ff8fa3');
-  const scarfMat = toon(renk).clone();   // setScarf rengi değiştirir: paylaşılmasın
+  const scarfMat = npc || olcek<.99 ? toon(renk).clone() : new THREE.MeshPhongMaterial({color:renk,specular:'#442311',shininess:15});   // setScarf rengi değiştirir: paylaşılmasın
 
   const group = new THREE.Group();          // dünya konumu, yönü
   const body = new THREE.Group();           // zıplama/ezilme animasyonu

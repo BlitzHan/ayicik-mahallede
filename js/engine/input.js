@@ -63,7 +63,9 @@ export function createInput() {
     if (d > RADIUS) { dx *= RADIUS / d; dy *= RADIUS / d; }
     setKnob(dx, dy);
     const m = Math.min(1, d / RADIUS);
-    const k = m < 0.15 ? 0 : (m - 0.15) / 0.85 / (m || 1);
+    // Ufak bir sürüklemeyle yavaş adım, dış çemberde tam hız.
+    const u = Math.max(0, (m-.09)/.91);
+    const k = u*(.53+.47*u) / (m || 1);
     state.move.x = dx / RADIUS * k;
     state.move.y = -dy / RADIUS * k;
   });
@@ -75,6 +77,7 @@ export function createInput() {
   };
   area.addEventListener('pointerup', joyEnd);
   area.addEventListener('pointercancel', joyEnd);
+  area.addEventListener('lostpointercapture', joyEnd);
 
   // Direksiyon dokunmatik kontrolü
   let steerId = null, touchSteer = 0, touchGas = false, touchBrake = false;
@@ -84,8 +87,8 @@ export function createInput() {
     const cx = rect.left + rect.width / 2;
     const rad = Math.max(36, steerWheel.clientWidth * 0.42);
     let s = Math.max(-1, Math.min(1, (clientX - cx) / rad));
-    if (Math.abs(s) < 0.08) s = 0;
-    touchSteer = s;
+    const t = Math.max(0,(Math.abs(s)-.055)/.945);
+    touchSteer = Math.sign(s)*t*(.48+.52*t);
   }
   if (steerArea) {
     steerArea.addEventListener('pointerdown', e => {
@@ -106,6 +109,7 @@ export function createInput() {
     };
     steerArea.addEventListener('pointerup', steerEnd);
     steerArea.addEventListener('pointercancel', steerEnd);
+    steerArea.addEventListener('lostpointercapture', steerEnd);
   }
 
   function bindButton(btn, onDown, onUp) {
@@ -146,6 +150,7 @@ export function createInput() {
   const camEnd = e => { if (e.pointerId === camId) camId = null; };
   canvas.addEventListener('pointerup', camEnd);
   canvas.addEventListener('pointercancel', camEnd);
+  canvas.addEventListener('lostpointercapture', camEnd);
 
   // Klavye (bilgisayarda deneme için).
   const keys = new Set();
@@ -197,8 +202,8 @@ export function createInput() {
 
     // Araba girişleri (dokunmatik + klavye)
     state.car.steer = steerId !== null ? touchSteer : kx;
-    state.car.gas = touchGas || ky > 0;
     state.car.brake = touchBrake || ky < 0;
+    state.car.gas = !state.car.brake && (touchGas || ky > 0);
 
     if (mode === 'car') {
       if (steerWheel) steerWheel.style.transform = `rotate(${(state.car.steer * 72).toFixed(1)}deg)`;

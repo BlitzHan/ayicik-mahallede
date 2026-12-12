@@ -1,423 +1,563 @@
-// Ses: efektler önce ses dosyasından (Kenney CC0, ses/efekt/*.m4a), yoksa prosedürel; döngülü müzik.
-// Web Audio yoksa her çağrı sessizce hiçbir şey yapmaz.
-
-let ctx = null, master = null, sfxBus = null, musicBus = null;
-const vol = { sfx: 0.7, music: 0.15 };
-let unlocked = false;
-let speaking = false;
-let muted = (() => {
-  try {
-    if (new URLSearchParams(location.search).get('sessiz') === '1') return true;
-    return localStorage.getItem('ayi:sessiz') === '1';
-  } catch (_) { return false; }
-})();
-function mixMusic() {
-  if (musicBus && ctx) musicBus.gain.setTargetAtTime(vol.music * (speaking ? 0.28 : 1), ctx.currentTime, speaking ? 0.07 : 0.32);
-  if (engine && ctx && engine.active) {
-    engine.gain.gain.setTargetAtTime(0.045 * (speaking ? 0.35 : 1), ctx.currentTime, 0.08);
+// Ayıcık Mahallede • Sarıyer ses sahnesi.
+// Asıl Kenney / OpenGameArt kayıtları korunuyor; kanun, davul, sokak ve
+// motor katmanları burada üretiliyor. İşlemci, yalnızca kullanıcı jestinde açılır.
+let ctx, master, voiceBus, musicBus, sfxBus, roadBus, ambientBus, motor, sea;
+let unlocked=false, gesture=false, speaking=false, paused=false, hidden=!!document.hidden;
+let wantedMusic=null, track=null, clock=null, suspendLater, revision=0;
+const clamp=(v,min=0,max=1)=>Math.max(min,Math.min(max,v));
+const roll=(a,b)=>a+Math.random()*(b-a);
+const vol={sfx:.70,music:.49,voice:.95};
+const mixKey='ayi:ses-mix-v3';
+let muted=false, temporary=false;
+try {
+  temporary=new URLSearchParams(location.search).get('sessiz')==='1';
+  muted=temporary || localStorage.getItem('ayi:sessiz')==='1';
+  const v=JSON.parse(localStorage.getItem(mixKey));
+  for(const k in vol) if(Number.isFinite(v?.[k])) vol[k]=clamp(v[k]);
+} catch(_) {}
+const world={surface:'tas',driving:false,speed:0,coast:0,braking:false,boosting:false};
+const running=()=>!!ctx && unlocked && !muted && !hidden && !document.hidden;
+const brief=new Set(), last=Object.create(null);
+let voiceChanged=null;
+function gain(to,v=1) {const a=ctx.createGain(); a.gain.value=v; a.connect(to); return a;}
+function filter(to,type,freq,q) {
+  const f=ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q; f.connect(to);return f;
+}
+function pan(to,x) {
+  if(!x || !ctx.createStereoPanner) return to;
+  const p=ctx.createStereoPanner();p.pan.value=clamp(x,-.87,.87);p.connect(to);return p;
+}
+function settle(param,v,tau=.055) {
+  if(!param) return;
+  const now=ctx.currentTime;
+  if(v===0) {
+    hold(param,now);
+    param.linearRampToValueAtTime(0,now+tau*1.8);
+  } else {
+    param.cancelScheduledValues(now); param.setTargetAtTime(v,now,tau);
   }
 }
-
-let engine = null;
-function ensureEngine() {
-  if (engine || !ctx || !sfxBus) return engine;
-  try {
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.value = 56;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 260;
-    const gain = ctx.createGain();
-    gain.gain.value = 0.0001;
-    osc.connect(lp);
-    lp.connect(gain);
-    gain.connect(sfxBus);
-    osc.start();
-    engine = { osc, lp, gain, active: false };
-  } catch (_) { engine = null; }
-  return engine;
+function hold(p,t) {
+  if(p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(t);
+  else {const v=p.value;p.cancelScheduledValues(t);p.setValueAtTime(v,t);}
 }
-
+function mix() {
+  if(!ctx) return;
+  const release=speaking?.042:.23, under=paused?.20:1;
+  settle(musicBus.gain,vol.music*(speaking?.21:1)*under,vol.music?release:.009);
+  settle(voiceBus.gain,vol.voice,.011);
+  settle(sfxBus.gain,vol.sfx*(speaking?.42:1),vol.sfx?release:.009);
+  settle(ambientBus.gain,vol.sfx*(speaking?.14:1)*under,vol.sfx?release:.009);
+  settle(roadBus.gain,paused?0:vol.sfx*(speaking?.19:1),paused||!vol.sfx?.01:release);
+}
+function startNode(s,start,dur,off=0) {
+  brief.add(s);
+  s.onended=()=>brief.delete(s);
+  if(s.buffer) s.start(start,off); else s.start(start);
+  s.stop(start+dur);
+}
+function clearBrief() {
+  for(const s of brief) try {s.stop(ctx.currentTime+.016);} catch(_){}
+  brief.clear();
+}
+let breeze=null,strings;
 function ensure() {
-  if (ctx) return ctx;
-  const AC = window.AudioContext || window.webkitAudioContext;
-  if (!AC) return null;
+  if(ctx) return true;
+  const AC=window.AudioContext || window.webkitAudioContext;
+  if(!AC || !gesture) return false;
   try {
-    ctx = new AC();
-    master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination);
-    sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(master);
-    musicBus = ctx.createGain(); musicBus.gain.value = vol.music; musicBus.connect(master);
-  } catch (_) { ctx = null; }
-  return ctx;
-}
-
-// Kaydedilmiş efektler: ilk dokunuşta yüklenir; yüklenemeyen ad prosedürel sese düşer
-const DOSYA = { jump: ['jump'], land: ['land'], coin: ['coin'], star: ['star'], yes: ['yes'], no: ['no'], pop: ['pop'],
-  step: ['step0', 'step1', 'step2', 'step3'], open: ['open'], whoosh: ['whoosh'], bounce: ['bounce'] };
-const KAZANC = { step: 0.35, land: 0.5, coin: 0.6, jump: 0.55 };
-const tampon = {};
-let yuklendi = false;
-function yukle() {
-  if (yuklendi || !ctx) return; yuklendi = true;
-  const kok = new URL('../../ses/efekt/', import.meta.url);
-  for (const [ad, dosyalar] of Object.entries(DOSYA)) {
-    Promise.all(dosyalar.map(f => fetch(new URL(f + '.m4a', kok)).then(r => r.ok ? r.arrayBuffer() : Promise.reject())
-      .then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))))
-      .then(list => { tampon[ad] = list; }).catch(() => {});
+    ctx=new AC();
+    // Safari: hiçbir await'ten önce, jestin gerçekleştiği çağrı içinde.
+    ctx.resume()?.catch(()=>{});
+    const unlock=ctx.createBufferSource();
+    unlock.buffer=ctx.createBuffer(1,1,ctx.sampleRate);unlock.connect(ctx.destination);unlock.start();
+    master=gain(ctx.destination,0);
+    const guard=ctx.createWaveShaper();
+    // Sesin asıl bölümünü değiştirme; çakışan tepelere yumuşak bir tavan koy.
+    guard.curve=Float32Array.from({length:4097},(_,i)=>{
+      const x=i/2048-1,a=Math.abs(x);
+      return a<.50?x:Math.sign(x)*(.50+.36*Math.tanh((a-.50)/.36));
+    });
+    guard.connect(master);
+    const bus=filter(guard,'highpass',42,-1.25);
+    voiceBus=gain(bus,vol.voice);
+    musicBus=gain(bus,vol.music);
+    sfxBus=gain(filter(bus,'lowpass',8550,-1),vol.sfx);
+    roadBus=gain(bus,vol.sfx);
+    ambientBus=gain(bus,vol.sfx);
+    breeze=ctx.createBuffer(1,66150,22050);
+    const white=breeze.getChannelData(0);
+    for(let i=0;i<white.length;i++) white[i]=roll(-1,1);
+    strings=makeStrings();
+    return true;
+  } catch(_) {
+    try {ctx?.close?.()?.catch(()=>{});} catch(_){}
+    ctx=null;return false;
   }
 }
-function calDosya(name, t, pitch = 1) {
-  const list = tampon[name]; if (!list) return false;
-  const src = ctx.createBufferSource(), g = ctx.createGain();
-  src.buffer = list[Math.floor(Math.random() * list.length)];
-  src.playbackRate.value = Math.max(0.5, Math.min(2.0, pitch * (0.97 + Math.random() * 0.06)));   // her seferinde hafif farklı
-  g.gain.value = KAZANC[name] ?? 0.8;
-  src.connect(g); g.connect(sfxBus); src.start(t);
+
+// Giriş seslerinin tepe seviyeleri birbirinden 25 dB kadar farklı. Geriye
+// uyumlu dosyaları, o anki zemine ve özgün ek katmanlara göre dengeliyoruz.
+const DOSYA={jump:['jump'],land:['land'],coin:['coin'],star:['star'],yes:['yes'],no:['no'],
+  pop:['pop'],step:['step0','step1','step2','step3'],open:['open'],whoosh:['whoosh'],bounce:['bounce']};
+const KAZANC={step:.36,land:.42,coin:.070,jump:.071,star:.143,yes:.113,no:.186,pop:.255,open:.095,whoosh:.128,bounce:.087};
+const tampon={}, lastFile={};
+const decode=data=>new Promise((ok,no)=>ctx.decodeAudioData(data,ok,no));
+function audioFile(url) {
+  return fetch(url).then(r=>r.ok?r.arrayBuffer():Promise.reject()).then(decode);
+}
+let loaded=false;
+function load() {
+  if(loaded)return; loaded=true;
+  const path=new URL('../../ses/efekt/',import.meta.url);
+  for(const [k,names] of Object.entries(DOSYA))
+    Promise.all(names.map(n=>audioFile(new URL(n+'.m4a',path))))
+      .then(list=>{tampon[k]=list;}).catch(()=>{});
+}
+function original(name,t,pitch) {
+  const list=tampon[name]; if(!list?.length)return false;
+  let i=Math.floor(Math.random()*list.length);
+  if(i===lastFile[name])i=(i+1)%list.length;
+  lastFile[name]=i;
+  const s=ctx.createBufferSource();s.buffer=list[i];
+  const level=KAZANC[name]*(name==='step'&&i===3?1.63:1);
+  const f=filter(gain(sfxBus,level),'lowpass',name==='coin'?2900:6100,-1.5);
+  s.connect(f);
+  const rate=clamp(pitch*roll(.965,1.025),.73,1.56);
+  s.playbackRate.value=rate;
+  const offset={jump:.071,coin:.11,bounce:.035,open:.02}[name]||0;
+  startNode(s,t,Math.max(.03,(s.buffer.duration-offset)/rate),offset);
   return true;
 }
-
-const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
-
-// Tek nota: zarf + isteğe bağlı perde kayması ve filtre
-function tone(freq, t, dur, { type = 'triangle', gain = 0.3, to = null, attack = 0.005, release = 0.08, dest = sfxBus, lp = null, vibrato = 0 } = {}) {
-  const o = ctx.createOscillator(); o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  if (to) o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
-  if (vibrato) {
-    const l = ctx.createOscillator(), lg = ctx.createGain();
-    l.frequency.value = 18; lg.gain.value = vibrato; l.connect(lg); lg.connect(o.frequency);
-    l.start(t); l.stop(t + dur + release);
-  }
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + attack);
-  g.gain.setValueAtTime(gain, t + Math.max(attack, dur - release));
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur + release);
-  let node = o;
-  if (lp) { const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = lp; o.connect(f); node = f; }
-  node.connect(g); g.connect(dest);
-  o.start(t); o.stop(t + dur + release + 0.02);
+function env(to,t,len,v,attack=.004,side=0) {
+  const a=gain(pan(to,side),0);
+  a.gain.setValueAtTime(0,t);
+  a.gain.linearRampToValueAtTime(v,t+attack);
+  a.gain.exponentialRampToValueAtTime(.00001,t+len);
+  return a;
+}
+function puff(t,len,f0,f1,v,q=.72,rise=.007,to=sfxBus,side=0) {
+  const f=filter(env(to,t,len,v,rise,side),'bandpass',f0,q);
+  f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(f1,t+len*.84);
+  const s=ctx.createBufferSource();s.buffer=breeze;s.loop=true;s.connect(f);
+  s.playbackRate.value=roll(.81,1.16);startNode(s,t,len+.012,roll(0,2.25));
+}
+function partial(t,len,f0,f1,v,rise=.004,to=sfxBus,side=0) {
+  const o=ctx.createOscillator();
+  o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+len*.61);
+  o.connect(env(to,t,len,v,rise,side));startNode(o,t,len+.012);
 }
 
-let noiseBuf = null;
-function noise(t, dur, { gain = 0.2, type = 'bandpass', freq = 1000, to = null, q = 1, attack = 0.01, dest = sfxBus } = {}) {
-  if (!noiseBuf) {
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  }
-  const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
-  const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q;
-  f.frequency.setValueAtTime(freq, t);
-  if (to) f.frequency.exponentialRampToValueAtTime(to, t + dur);
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  s.connect(f); f.connect(g); g.connect(dest);
-  s.start(t); s.stop(t + dur + 0.05);
-}
-
-const EFEKT = {
-  jump(t, p = 1) { tone(330 * p, t, 0.16, { type: 'square', gain: 0.12, to: 760 * p, lp: 2200 }); },
-  land(t) { tone(140, t, 0.08, { type: 'sine', gain: 0.3, to: 70 }); noise(t, 0.08, { gain: 0.06, type: 'lowpass', freq: 500 }); },
-  coin(t, p = 1) { tone(988 * p, t, 0.06, { type: 'triangle', gain: 0.14, lp: 4200 }); tone(1319 * p, t + 0.06, 0.2, { type: 'triangle', gain: 0.14, lp: 4200 }); },
-  star(t) {
-    [72, 76, 79, 84, 88, 91].forEach((m, i) => tone(mtof(m), t + i * 0.07, 0.18, { type: 'triangle', gain: 0.2 }));
-    tone(mtof(96), t + 0.45, 0.5, { type: 'sine', gain: 0.12, vibrato: 8 });
-    noise(t + 0.4, 0.5, { gain: 0.05, type: 'highpass', freq: 6000 });
-  },
-  yes(t) { [72, 76, 79].forEach((m, i) => tone(mtof(m), t + i * 0.1, i === 2 ? 0.35 : 0.1, { type: 'triangle', gain: 0.22 })); },
-  no(t) { tone(330, t, 0.28, { type: 'sine', gain: 0.18, to: 220, vibrato: 6 }); },
-  pop(t, p = 1) { tone(560 * p, t, 0.06, { type: 'sine', gain: 0.25, to: 980 * p }); },
-  step(t) { noise(t, 0.04, { gain: 0.05, type: 'lowpass', freq: 700 }); },
-  splash(t) {
-    noise(t, 0.6, { gain: 0.25, type: 'bandpass', freq: 1500, to: 300, q: 0.7 });
-    [0.1, 0.22, 0.35].forEach((d, i) => tone(400 + i * 150, t + d, 0.06, { type: 'sine', gain: 0.1, to: 900 + i * 200 }));
-  },
-  open(t) { [60, 64, 67, 72].forEach((m, i) => tone(mtof(m), t + i * 0.06, 0.5 - i * 0.05, { type: 'triangle', gain: 0.16 })); },
-  talk(t) {
-    for (let i = 0; i < 4; i++) tone(320 + Math.random() * 280, t + i * 0.075, 0.05, { type: 'square', gain: 0.06, lp: 1800 });
-  },
-  whoosh(t) { noise(t, 0.35, { gain: 0.16, type: 'bandpass', freq: 400, to: 2400, q: 1.2 }); },
-  bounce(t) { tone(160, t, 0.35, { type: 'sine', gain: 0.3, to: 620, vibrato: 25 }); },
-  smash(t) {
-    tone(180, t, 0.14, { type: 'triangle', gain: 0.34, to: 55 });
-    noise(t, 0.22, { gain: 0.28, type: 'bandpass', freq: 950, to: 280, q: 0.8 });
-    tone(660, t + 0.06, 0.12, { type: 'sine', gain: 0.16, to: 1120 });
-  },
-  dash(t) {
-    noise(t, 0.22, { gain: 0.18, type: 'bandpass', freq: 500, to: 2800, q: 1.4 });
-    tone(260, t, 0.16, { type: 'sine', gain: 0.22, to: 720 });
-  },
-  tada(t) {
-    [72, 76, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.065, i === 3 ? 0.42 : 0.14, { type: 'triangle', gain: 0.22 }));
-    tone(mtof(96), t + 0.26, 0.45, { type: 'sine', gain: 0.12, vibrato: 6 });
-  },
-  meow(t) {
-    tone(520, t, 0.14, { type: 'triangle', gain: 0.14, to: 820, lp: 2400 });
-    tone(820, t + 0.14, 0.2, { type: 'triangle', gain: 0.12, to: 440, lp: 2200 });
-  },
-  seagull(t) {
-    tone(1200, t, 0.12, { type: 'sine', gain: 0.08, to: 1750 });
-    tone(1650, t + 0.15, 0.14, { type: 'sine', gain: 0.07, to: 1150 });
-  },
-  horn(t) {
-    tone(146, t, 0.45, { type: 'triangle', gain: 0.18, lp: 900 });
-    tone(220, t, 0.45, { type: 'sine', gain: 0.14 });
-  },
-  carHorn(t) {
-    for (const d of [0, 0.16]) {
-      tone(523, t + d, 0.11, { type: 'triangle', gain: 0.24, lp: 2600 });
-      tone(659, t + d, 0.11, { type: 'square', gain: 0.08, lp: 2400 });
+// Çift telli kanun, mızrap ve bas teli. Her rezonansın sönüm süresi farklı.
+function makeStrings() {
+  const bank={};
+  for(const [id,base,dur,modes] of [
+    ['tel',64,1.64,[[1,1,.26],[1.004,.47,.218],[2,.52,.164],[3.009,.22,.121],[4.01,.107,.074],[6.025,.067,.039],[.66,.18,.031]]],
+    ['bas',43,1.15,[[1,1,.177],[2,.73,.14],[3.006,.18,.077],[5.01,.092,.042]]],
+    ['cam',78,1.58,[[1,1,.219],[1.006,.23,.201],[2.48,.37,.082],[4.128,.15,.061],[6.66,.09,.027]]]
+  ]) {
+    const sr=24000,b=ctx.createBuffer(1,Math.round(sr*dur),sr),x=b.getChannelData(0);
+    for(const [part,v,fall] of modes) {
+      const w=2*Math.PI*440*(2**((base-69)/12))*part/sr;
+      const k=Math.exp(-1/(sr*fall)),a=2*Math.cos(w)*k,h=k*k;
+      let u=-v*Math.sin(w)/k,y=0;
+      for(let i=0;i<x.length;i++){const z=a*y-h*u;x[i]+=z;u=y;y=z;}
     }
-  },
-  carStart(t) {
-    tone(90, t, 0.16, { type: 'triangle', gain: 0.2, to: 190, lp: 900 });
-    tone(190, t + 0.15, 0.18, { type: 'triangle', gain: 0.16, to: 120, lp: 800 });
-    noise(t, 0.14, { gain: 0.06, type: 'lowpass', freq: 500 });
-  },
-  carBoost(t) {
-    noise(t, 0.34, { gain: 0.2, type: 'bandpass', freq: 420, to: 2600, q: 1.2 });
-    tone(280, t, 0.28, { type: 'triangle', gain: 0.2, to: 920, lp: 3200 });
-  },
-  carBrake(t) {
-    noise(t, 0.14, { gain: 0.12, type: 'bandpass', freq: 1800, to: 900, q: 2.0 });
-    tone(320, t, 0.12, { type: 'sine', gain: 0.08, to: 160 });
-  },
-  wrench(t) {
-    tone(680, t, 0.05, { type: 'triangle', gain: 0.2, to: 980 });
-    tone(880, t + 0.065, 0.06, { type: 'triangle', gain: 0.18, to: 1240 });
-  },
-  boostPad(t) {
-    [72, 76, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.045, 0.09, { type: 'triangle', gain: 0.18 }));
-    noise(t, 0.25, { gain: 0.16, type: 'bandpass', freq: 650, to: 2800, q: 1.3 });
-  },
-  lap(t) {
-    [72, 79, 84].forEach((m, i) => tone(mtof(m), t + i * 0.08, i === 2 ? 0.34 : 0.12, { type: 'triangle', gain: 0.24 }));
-  },
-};
-
-const lastPlay = {};
-const MIN_GAP = { step: 0.13, coin: 0.04, talk: 0.25 };
-
-// ---------------- Müzik ----------------
-const _ = null;
-// mel/bass: 32 adım (sekizlik), kök notaya göre yarım ses farkı; null = sus
-const PARCALAR = {
-  baslik: {
-    bpm: 112, root: 72, bassRoot: 48, lead: 'triangle', bassType: 'triangle', leadGain: 0.13,
-    mel: [0, _, 4, _, 7, _, 4, _, 5, _, 9, _, 7, _, _, _, 4, _, 7, _, 12, _, 11, 9, 7, _, 5, _, 4, _, _, _],
-    bass: [0, _, _, _, 7, _, _, _, 5, _, _, _, 7, _, _, _, 0, _, _, _, 7, _, _, _, 5, _, _, _, 7, _, _, _],
-  },
-  mahalle: {
-    bpm: 104, root: 65, bassRoot: 41, lead: 'triangle', bassType: 'sine', leadGain: 0.12,
-    mel: [0, _, 2, 4, 5, _, 4, 2, 0, _, -3, _, 0, _, _, _, 4, _, 5, 7, 9, _, 7, 5, 4, _, 2, _, 0, _, _, _],
-    bass: [0, _, 7, _, 0, _, 7, _, 5, _, 12, _, 5, _, 12, _, 0, _, 7, _, 0, _, 7, _, 7, _, 2, _, 0, _, 7, _],
-  },
-  okul: {
-    bpm: 120, root: 67, bassRoot: 43, lead: 'square', bassType: 'triangle', leadGain: 0.07, lp: 2600,
-    mel: [0, 4, 7, 4, 0, 4, 7, 12, 11, 7, 9, 7, 4, _, _, _, 5, 9, 12, 9, 5, 9, 12, 14, 12, 11, 9, 7, 0, _, _, _],
-    bass: [0, _, 7, _, 0, _, 7, _, 0, _, 7, _, 0, _, 7, _, 5, _, 0, _, 5, _, 0, _, 7, _, 2, _, 0, _, 7, _],
-  },
-  cami: {   // sakin, yumuşak, enstrümantal pentatonik
-    bpm: 66, root: 62, bassRoot: 50, lead: 'sine', bassType: 'sine', leadGain: 0.12, attack: 0.08, pad: true,
-    mel: [0, _, _, 2, 4, _, _, _, 7, _, 4, _, 2, _, _, _, 0, _, _, 2, 4, _, 7, _, 9, _, 7, _, 4, _, _, _],
-    bass: [0, _, _, _, _, _, _, _, -5, _, _, _, _, _, _, _, -3, _, _, _, _, _, _, _, -5, _, _, _, _, _, _, _],
-  },
-  sahil: {  // yumuşak sahil melodisi
-    bpm: 100, root: 69, bassRoot: 45, lead: 'triangle', bassType: 'triangle', leadGain: 0.08, lp: 1800,
-    mel: [0, _, 4, 5, 7, _, 5, 4, 5, _, 4, 2, 0, _, _, _, 2, _, 4, 5, 7, _, 9, 7, 5, 4, 2, 4, 0, _, _, _],
-    bass: [0, _, 7, 7, 0, _, 7, 7, 5, _, 12, 12, 7, _, 14, 14, 0, _, 7, 7, 0, _, 7, 7, 5, _, 7, _, 0, _, 7, 7],
-  },
-  yaris: {  // enerjik Mario Kart tarzı yarış melodisi
-    bpm: 138, root: 72, bassRoot: 48, lead: 'square', bassType: 'triangle', leadGain: 0.065, lp: 2800,
-    mel: [0, 4, 7, _, 9, 7, 4, _, 5, 9, 12, _, 11, 9, 7, _, 4, 7, 12, _, 14, 12, 9, _, 7, _, 5, 4, 2, _, 0, _],
-    bass: [0, _, 7, _, 0, _, 7, _, 5, _, 12, _, 5, _, 12, _, 0, _, 7, _, 9, _, 4, _, 7, _, 2, _, 0, _, 7, _],
-  },
-};
-
-let track = null;       // {def, bus, step, next}
-let schedTimer = null;
-
-function scheduleTrack() {
-  if (!ctx || !track || !track.def) return;   // dosyadan çalan parçanın zamanlayıcısı yok
-  const d = track.def, stepDur = 60 / d.bpm / 2;
-  while (track.next < ctx.currentTime + 0.15) {
-    const i = track.step % 32, t = track.next;
-    const m = d.mel[i];
-    if (m !== null && m !== undefined) {
-      let len = 1; while (len < 4 && d.mel[(i + len) % 32] === null) len++;
-      tone(mtof(d.root + m), t, stepDur * len * 0.9, { type: d.lead, gain: d.leadGain, attack: d.attack || 0.01, release: 0.1, dest: track.bus, lp: d.lp || null });
+    let amp=0;
+    for(let i=0;i<x.length;i++){
+      x[i]=(x[i]+(i<465?roll(-.073,.073)*(1-i/465):0))*Math.min(1,i/88,(x.length-i)/400);
+      amp=Math.max(amp,Math.abs(x[i]));
     }
-    const b = d.bass[i];
-    if (b !== null && b !== undefined) {
-      let len = 1; while (len < 8 && d.bass[(i + len) % 32] === null) len++;
-      tone(mtof(d.bassRoot + b), t, stepDur * len * (d.pad ? 1 : 0.6), { type: d.bassType, gain: d.pad ? 0.1 : 0.16, attack: d.pad ? 0.3 : 0.01, release: d.pad ? 0.6 : 0.08, dest: track.bus });
+    for(let i=0;i<x.length;i++) x[i]/=amp;
+    bank[id]={base,b};
+  }
+  return bank;
+}
+function pick(t,key,note,v,to=sfxBus,side=0,short=1) {
+  const {base,b}=strings[key],s=ctx.createBufferSource();s.buffer=b;
+  const rate=2**((note-base+roll(-.026,.026))/12);
+  s.playbackRate.value=rate;
+  const g=gain(pan(to,side),v*roll(.94,1.03));
+  s.connect(g);
+  const dur=b.duration/rate*short;
+  if(short<1){g.gain.setValueAtTime(g.gain.value,t+dur*.35);g.gain.exponentialRampToValueAtTime(.00001,t+dur);}
+  startNode(s,t,dur);
+}
+function phrase(t,notes,spacing,level,side=.13) {
+  notes.forEach((note,i)=>pick(t+spacing*i,'cam',note,level*(1-i*.067),sfxBus,side*(i%2?-1:1)));
+}
+function dum(t,v,to) {
+  partial(t,.24,155,79,.78*v,.006,to);
+  partial(t,.132,355,217,.245*v,.004,to);
+  puff(t,.129,757,230,.69*v,.67,.004,to);
+}
+function tek(t,v,to) {
+  partial(t,.158,469,380,.43*v,.002,to,.14);
+  partial(t+.007,.126,751,614,.25*v,.003,to,.14);
+  puff(t,.184,3825,1567,.83*v,.69,.006,to,.16);
+}
+
+// Taş kaldırım, park çimi, kum, iskele tahtası ve asfalt için farklı
+// temas katmanları. Mevcut dört pati sesi her yüzeyde alttan gelir.
+const materials={tas:[192,1762,890],cim:[114,4010,1510],kum:[92,2510,1830],ahsap:[217,1250,678],asfalt:[136,1190,1110]};
+let foot=1;
+function contact(t,weight) {
+  const mat=world.surface, [low,top]=materials[mat], shift=roll(.92,1.07);
+  const p=(foot=-foot)*.105;
+  partial(t,.167,low*shift,low*.48,.063*weight,.007,sfxBus,p);
+  puff(t,.161,low*2.19,low,.255*weight,.82,.008,sfxBus,p);
+  if(mat==='ahsap') {
+    partial(t+.005,.214,309*shift,286*shift,.079*weight,.003,sfxBus,p);
+    partial(t+.009,.181,695*shift,631*shift,.029*weight,.002,sfxBus,p);
+  } else if(mat==='cim'||mat==='kum') {
+    puff(t+.013,.265,top,1411,weight*.103,.57,.036,sfxBus,p);
+    for(let i=0;i<(mat==='kum'?5:2);i++)
+      puff(t+roll(.011,.089),.078,top*roll(.56,1.42),top*.37,.055*weight,.82,.005,sfxBus,p);
+  } else {
+    puff(t+.006,.147,top*shift,701,.135*weight,.65,.009,sfxBus,p);
+    if(mat==='tas')partial(t+.016,.119,541*shift,495*shift,.019*weight,.004,sfxBus,p);
+  }
+}
+function spray(t) {
+  puff(t,.623,493,115,.68,.69,.013);
+  puff(t+.02,.682,2040,590,.363,.54,.075);
+  for(let i=0;i<9;i++){
+    const at=t+.04+i*roll(.027,.046),f=roll(176,452),p=roll(-.42,.42);
+    partial(at,.147,f,f*1.92,.065-i*.004,.005,sfxBus,p);
+    puff(at,.112,2080,684,.104,.75,.009,sfxBus,p);
+  }
+}
+function toot(t,f,v,span,to,side) {
+  for(const [ratio,amp] of [[1,1],[1.496,.65],[2.009,.28],[3.018,.138],[4.027,.07]]){
+    const o=ctx.createOscillator(),g=gain(pan(to,side),0);
+    const hz=ratio*f, rise=span*.17;
+    o.connect(g);o.frequency.setValueAtTime(hz*.947,t);
+    o.frequency.linearRampToValueAtTime(hz,t+rise);
+    o.frequency.linearRampToValueAtTime(hz*.986,t+span);
+    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v*amp,t+rise);
+    g.gain.linearRampToValueAtTime(.84*v*amp,t+span*.63);
+    g.gain.exponentialRampToValueAtTime(.00001,t+span);
+    startNode(o,t,span+.013);
+  }
+  puff(t,span,976,464,v*.6,.95,span*.17,to,side);
+}
+function gull(t) {
+  const side=roll(-.8,.8),r=roll(.93,1.08);
+  for (const [d,f,g,life,v] of [[0,978,1553,.221,.027],[.119,1430,712,.39,.031],[.531,1200,878,.23,.017]]) {
+    partial(t+d,life,f*r,g*r,v,.045,ambientBus,side);
+    partial(t+d,life*.83,f*r*2.02,g*r*1.97,v*.28,.036,ambientBus,side);
+    puff(t+d,life,1860,842,.021,2.1,.064,ambientBus,side);
+  }
+}
+function localSounds(region,t) {
+  if(region==='sahil') {
+    if(t-(last.vapur??-27)>23) {
+      last.vapur=t;toot(t,153,.029,1.13,ambientBus,-.48);
+      toot(t+1.36,153,.021,.53,ambientBus,-.58);
+    } else if(Math.random()<.59) gull(t);
+    else puff(t,1.44,1022,288,.124,.69,.48,ambientBus,.58);
+  } else if(region==='okul') {
+    // Bahçede seken küçük bir top.
+    for(let i=0;i<3;i++){
+      const a=t+[0,.41,.691][i];partial(a,.214,231,128,.065/(i+1),.007,ambientBus,.45-i*.1);
+      puff(a,.183,1136,487,.127/(i+1),.7,.009,ambientBus,.45-i*.1);
     }
-    track.step++; track.next += stepDur;
+  } else if(region==='cami') {
+    // Avludan yükselen güvercin kanatları.
+    for(let i=0;i<6;i++)puff(t+i*.128,.213,984+i*98,420,.115-i*.011,.73,.038,ambientBus,.18+i*.09);
+  } else if(region==='mahalle') {
+    if(Math.random()<.4) {
+      pick(t,'cam',87,.045,ambientBus,-.47);pick(t+.142,'cam',87,.032,ambientBus,-.34);
+    } else for(const [i,f] of [1720,2370,2150].entries())
+       partial(t+[0,.136,.412][i],.212,f,i===0?2620:1480,.018,.026,ambientBus,-.36);
+  }
+}
+const GAP={step:.115,land:.137,jump:.116,pop:.07,coin:.079,smash:.278,whoosh:.141,
+  splash:.5,star:.68,tada:.42,yes:.24,no:.193,carHorn:.39,carBrake:.34,carStart:.44,carBoost:.29,
+  boostPad:.28,bounce:.17,lap:.72,open:.28,wrench:.12,dash:.163,talk:.34,seagull:5,horn:5,meow:1.1};
+function play(name,opts={}) {
+  if(!running() || !vol.sfx || typeof name!=='string' || !Object.prototype.hasOwnProperty.call(GAP,name)) return;
+  const now=ctx.currentTime, t=now+.006;
+  if(now-(last[name]??-10)<GAP[name]) return;
+  const delta=now-(last[name]??-10);last[name]=now;
+  const pitch=Number.isFinite(opts?.pitch)?clamp(opts.pitch,.69,1.73):1;
+  const file=original(name,t,pitch);
+  switch(name) {
+    case 'step':contact(t,.86);break;
+    case 'land':contact(t,world.driving?1.66:1.31);dum(t,.112,sfxBus);break;
+    case 'jump':puff(t,.367,466,2010,.18,.56,.047);pick(t+.029,'tel',64,.153);break;
+    case 'coin':{
+      const n=74+12*Math.log2(pitch);
+      pick(t,'cam',n,delta<.24?.092:.151);
+      if(delta>.29)pick(t+.081,'cam',n+7,.078,sfxBus,.18);
+      break;
+    }
+    case 'star':case 'tada':
+      pick(t,'bas',48,.179);phrase(t,name==='star'?[72,76,79,84]:[67,72,76],.108,.133);
+      for(let i=0;i<4;i++)puff(t+.104+i*.093,.21,930,2870,.081,.69,.041,sfxBus,roll(-.36,.36));
+      break;
+    case 'no':partial(t,.235,212,138,.083);pick(t+.031,'tel',55,.131,sfxBus,0,.28);break;
+    case 'yes':if(!file)phrase(t,[72,76,79],.092,.173);else pick(t,'tel',60,.091);break;
+    case 'pop':if(!file)partial(t,.148,353,719,.089);break;
+    case 'open':if(!file)contact(t,1.13);pick(t+.073,'tel',67,.102);pick(t+.159,'cam',79,.077);break;
+    case 'smash':dum(t,.162,sfxBus);puff(t,.318,1160,269,.248);for(let i=0;i<3;i++)tek(t+.063+i*.063,.065,sfxBus);break;
+    case 'splash':spray(t);break;
+    case 'bounce':partial(t,.355,119,361,.123);puff(t,.24,617,1374,.113);break;
+    case 'carBrake':puff(t,.317,2820,591,.261,1.31,.028);puff(t+.021,.243,615,317,.167,.58,.026);break;
+    case 'carStart':
+      for(let i=0;i<4;i++)dum(t+i*.063,.097+i*.015,sfxBus);
+      puff(t+.122,.43,375,788,.238,.65,.068);break;
+    case 'carHorn':toot(t,377,.09,.164,sfxBus,0);toot(t+.194,425,.076,.215,sfxBus,0);break;
+    case 'carBoost':case 'boostPad':case 'dash':case 'whoosh':
+      puff(t,.403,377,2831,.265,.81,.067);
+      puff(t+.09,.38,1336,358,.193,.67,.069);
+      if(name==='boostPad')phrase(t,[64,71,76],.079,.115);
+      if(name==='dash')pick(t,'tel',67,.099);
+      break;
+    case 'wrench':tek(t,.172,sfxBus);pick(t+.062,'cam',81,.142);break;
+    case 'lap':dum(t,.158,sfxBus);phrase(t,[67,74,79],.132,.171);break;
+    case 'horn':toot(t,154,.057,1.1,ambientBus,.31);break;
+    case 'seagull':gull(t);break;
+    case 'meow':
+      partial(t,.307,446,705,.079,.09);partial(t+.138,.414,687,331,.084,.056);
+      partial(t+.138,.281,1374,662,.021,.052);break;
+    case 'talk':if(!speaking)pick(t,'tel',62,.081);break;
   }
 }
 
-function startScheduler() {
-  if (schedTimer) return;
-  schedTimer = setInterval(scheduleTrack, 30);
+// Vites değişiminde devir düşer. Tekerin alçak sesi motordan, yolun
+// sürtünmesi ve tahta birleşimlerinin ritmi hızdan ayrı ayrı beslenir.
+let drive=false, speed=0, gas=false, driveAt=-1, seam=0, gear=0;
+function loop(buf,to,type,f,q,side=0) {
+  const v=gain(pan(to,side),0), low=filter(v,type,f,q);
+  const s=ctx.createBufferSource();s.buffer=buf;s.loop=true;s.connect(low);s.start(0,roll(0,buf.duration));
+  return {rate:s.playbackRate,freq:low.frequency,g:v.gain};
 }
-
-let wantedMusic = null;
-
-// Bölge müzikleri (OpenGameArt CC0, ses/muzik/*.m4a); yoksa prosedürel parça çalar
-const MUZIK = { baslik: 'baslik', mahalle: 'mahalle', okul: 'okul', cami: 'cami', sahil: 'mahalle' };
-const MUZIK_KAZANC = { baslik: 0.55, mahalle: 0.5, okul: 0.45, cami: 0.5, sahil: 0.45 };
-const muzikTampon = {};
-function muzikYukle(name) {
-  if (!muzikTampon[name]) {
-    muzikTampon[name] = fetch(new URL(`../../ses/muzik/${MUZIK[name]}.m4a`, import.meta.url))
-      .then(r => r.ok ? r.arrayBuffer() : Promise.reject())
-      .then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
-      .catch(() => null);
+function machine() {
+  const sr=22050,buf=ctx.createBuffer(1,sr*2,sr),x=buf.getChannelData(0);
+  // Dört vuruşlu küçük oyuncak motor: tek frekansın sürüp gitmesi yerine
+  // basınç patlamaları, gövde rezonansı ve asimetrik ateşleme aralığı.
+  for(let n=0;n<88;n++) {
+    const i0=Math.round(n*x.length/88+(n%2?28:-11)+roll(-8,8)),v=[.83,.58,.75,.52][n%4]*roll(.90,1.08);
+    let p=0;
+    for(let j=0;j<1010;j++) {
+      const u=j/sr;
+      p=p*.81+roll(-.18,.18);
+      const body=Math.sin(6.283*(107*u-318*u*u))+.33*Math.sin(6.283*194*u)+.74*p;
+      x[(i0+j+x.length)%x.length]+=v*body*Math.exp(-u*96)*Math.min(1,u*464);
+    }
   }
-  return muzikTampon[name];
+  // Egzozun ince bası, küçük telefon hoparlöründe de duyulan iki üst harmonik taşır.
+  for(let j=0;j<x.length;j++) {
+    const w=2*Math.PI*j/sr;
+    const f=88*w+.065*Math.sin(3*w)+.038*Math.sin(8*w);
+    x[j]=.86*x[j]+(.18*Math.sin(f)+.137*Math.sin(2*f+.5)+.054*Math.sin(3*f))*(1+.087*Math.sin(7*w));
+  }
+  return {core:loop(buf,roadBus,'lowpass',481,-2),tread:loop(breeze,roadBus,'bandpass',1011,.71),
+    wind:loop(breeze,roadBus,'bandpass',446,.54,-.32)};
+}
+function travel(t) {
+  const moving=drive && !paused && t-driveAt<.45;
+  if(moving && !motor)motor=machine();
+  if(motor) {
+    const v=moving?speed:0;
+    if(gear<2&&v>.76)gear=2;
+    else if(gear===2&&v<.67)gear=1;
+    else if(gear===0&&v>.4)gear=1;
+    else if(gear===1&&v<.31)gear=0;
+    const boost=world.boosting&&moving;
+    const rpm=.76+1.54*v-.286*gear+(gas?.114:0)+(boost?.17:0);
+    const smooth=(p,value,k=.088)=>{p.setTargetAtTime(value,t,k);};
+    smooth(motor.core.rate,rpm+.012*Math.sin(13*t),.103);
+    smooth(motor.core.freq,360+v*330+(gas?103:0));
+    smooth(motor.core.g,moving?.057+v*.098+(gas?.028:0):0,.074);
+    smooth(motor.tread.freq,materials[world.surface][2]*(.81+v*.39));
+    smooth(motor.tread.rate,.65+v*.62);
+    smooth(motor.tread.g,v*(world.braking?.18:.061));
+    smooth(motor.wind.g,v*v*(boost?.072:.035));
+    if(v>.09 && world.surface==='ahsap' && t>seam) {
+      partial(t+.006,.147,239,127,.034+v*.025,.005,roadBus);
+      puff(t+.006,.137,631,213,.087,.69,.004,roadBus);
+      seam=t+.089+.202*(1-v);
+    }
+  }
+  const shore=wantedMusic==='sahil'?Math.max(.57,world.coast):
+    wantedMusic==='baslik'||!wantedMusic?0:world.coast;
+  if(shore>0 && !sea)sea=[loop(breeze,ambientBus,'bandpass',331,.56,-.49),loop(breeze,ambientBus,'bandpass',2020,.67,.48)];
+  if(sea) {
+    const swell=.77+.257*Math.sin(1.26*t)+.154*Math.sin(t*1.89+1.9);
+    sea[0].rate.setTargetAtTime(.637,t,.2);sea[1].rate.setTargetAtTime(.82,t,.2);
+    sea[0].g.setTargetAtTime(shore*(.018+.087*swell),t,.237);
+    sea[1].g.setTargetAtTime(shore*.037*swell*swell,t,.317);
+    sea[0].freq.setTargetAtTime(244+swell*193,t,.22);
+    sea[1].freq.setTargetAtTime(933+swell*766,t,.24);
+  }
+}
+function motion(state={}) {
+  if(!state)return;
+  if(typeof state.surface==='string' && Object.prototype.hasOwnProperty.call(materials,state.surface))world.surface=state.surface;
+  if(Number.isFinite(state.coast))world.coast=clamp(state.coast);
+  if(Number.isFinite(state.speed))world.speed=clamp(state.speed);
+  for(const k of ['driving','braking','boosting'])if(typeof state[k]==='boolean')world[k]=state[k];
+}
+function setEngine(on,sp=0,throttle=0) {
+  drive=!!on && running() && !paused;
+  if(drive) {driveAt=ctx.currentTime; speed=Number.isFinite(sp)?clamp(sp):0;gas=!!throttle;}
 }
 
-function prosedurel(name) {
-  if (!PARCALAR[name]) return;
-  const now = ctx.currentTime;
+// Başlık, mahalle, okul ve avlu: var olan CC0 parçalar. RMS farklarına
+// göre dengeli geçiş. Sahilde 9/8; yarışta hızlandıkça katılan darbuka.
+const musicFiles={baslik:.223,mahalle:.134,okul:.225,cami:.124};
+const musicCache=new Map();
+async function fetchScore(key) {
+  if(!musicCache.has(key)) {
+    const p=audioFile(new URL(`../../ses/muzik/${key}.m4a`,import.meta.url))
+      .catch(()=>{musicCache.delete(key);return null;});
+    if(musicCache.size>=2)musicCache.delete(musicCache.keys().next().value);
+    musicCache.set(key,p);
+  }
+  return musicCache.get(key);
+}
+// Sekizlikler 2+2+2+3. Mızrapta soru-cevap; ikinci gelişte son nota değişir.
+const coastTune=[
+  [50,[66,69,0,71,69,0,66,64,62]],[47,[0,66,0,62,0,0,0,0,0]],
+  [43,[67,69,0,71,74,0,71,69,67]],[45,[64,0,61,0,0,0,64,66,0]],
+  [50,[69,0,74,0,73,71,69,66,0]],[47,[62,0,0,0,66,0,0,0,0]],
+  [43,[67,0,66,64,0,0,62,64,0]],[45,[61,0,64,0,62,0,0,0,0]]
+];
+const raceTune=[
+  [43,[67,0,71,74,0,71,0,69]],[47,[0,67,0,62,0,0,0,0]],
+  [48,[64,67,0,72,0,71,0,67]],[50,[69,0,0,66,0,0,0,0]],
+  [43,[71,0,74,0,76,74,0,71]],[40,[67,0,64,0,0,0,67,0]],
+  [48,[72,0,71,69,0,67,0,64]],[50,[66,0,69,0,67,0,0,0]]
+];
+function instrumental(tr) {
+  const race=tr.name==='yaris', calm=tr.name==='cami', score=race?raceTune:coastTune;
+  const n=race?8:9, bar=Math.floor(tr.step/n)%8, k=tr.step%n, pass=Math.floor(tr.step/n/8);
+  const [bass,row]=score[bar], x=row[k], t=tr.time, bus=tr.bus;
+  if(k===0)pick(t,'bas',bass,.31,bus,-.09);
+  if(k===4 && (!calm && bar%2===0))pick(t,'bas',bass+7,.183,bus,-.14,.65);
+  if(x && !(pass%3===2 && bar%2)) {
+    const note=pass%2 && k===0 && bar===4 ? x+7:x;
+    pick(t+.009,'tel',note,race?.254:.212,bus,.14);
+    if(k===0 && !calm && bar%2===0)pick(t+.024,'tel',note-12,.111,bus,-.19,.47);
+  }
+  if(race) {
+    if(k===0||k===5)dum(t,k===0?.271:.172,bus);
+    if(k===2||k===6)tek(t,.153,bus);
+    if(k%2 && speed>.36)puff(t,.111,4720,1973,.063+speed*.03,.68,.006,bus,.34);
+    if(speed>.69 && k===7 && bar%2===1)tek(t+.064,.091,bus);
+  } else if(tr.name==='sahil') {
+    if(k===0||k===6)dum(t,.108,bus);
+    if(k===4||k===8)tek(t,.079,bus);
+  }
+  tr.step++;tr.time+=race?.219:calm?.39:.247;
+}
+function tick() {
+  if(!running())return;
+  const t=ctx.currentTime;
+  travel(t);
+  if(!track || track.src)return;
+  if(track.time<t)track.time=t+.011; // Duraklamadan sonra kaçan notaları art arda çalma.
+  while(track.time<t+.143)instrumental(track);
+}
+function retire(tr,fade=.53) {
+  if(!tr || !ctx)return;
+  const now=ctx.currentTime;
+  hold(tr.bus.gain,now);
+  tr.bus.gain.linearRampToValueAtTime(0,now+fade);
+  try{tr.src?.stop(now+fade+.01);}catch(_){}
+  setTimeout(()=>{try{tr.bus.disconnect();}catch(_){}},(fade+.21)*1000);
+}
+let waiting=null;
+async function switchMusic(name) {
+  if(!running())return;
+  if(track?.name===name){waiting=null;revision++;return;}
+  if(waiting===name && name)return;
+  const rev=++revision;waiting=name;
+  if(!name){retire(track);track=null;return;}
   try {
-      const bus = ctx.createGain();
-      bus.gain.setValueAtTime(0.0001, now);
-      bus.gain.linearRampToValueAtTime(1, now + 0.8);
-      bus.connect(musicBus);
-      track = { name, def: PARCALAR[name], bus, step: 0, next: now + 0.1 };
-      startScheduler();
-    } catch (_) {}
+    // Bir sonraki parça hazır olana kadar eskisini kesme.
+    const buffer=musicFiles[name]?await fetchScore(name):null;
+    if(rev!==revision||!running()||name!==wantedMusic)return;
+    const now=ctx.currentTime,bus=gain(musicBus,0),old=track;
+    track={name,bus,src:null,time:now+.027,step:0};waiting=null;
+    if(buffer){
+      const s=ctx.createBufferSource();s.buffer=buffer;s.loop=true;s.connect(bus);s.start(now+.015);track.src=s;
+    }
+    retire(old);
+    bus.gain.setValueAtTime(0,now);bus.gain.linearRampToValueAtTime(buffer?musicFiles[name]:.74,now+(old?.72:.53));
+    tick();
+  } catch(_){if(rev===revision)waiting=null;}
 }
+function music(name) {
+  wantedMusic=['mahalle','okul','cami','sahil','yaris','baslik'].includes(name)?name:null;
+  if(running())switchMusic(wantedMusic);
+}
+function ambience(region) {
+  if(!running()||!vol.sfx||paused||speaking||region!==wantedMusic)return;
+  const now=ctx.currentTime;
+  if(now-(last.ambient??-10)<4.82)return;
+  last.ambient=now;localSounds(region,now+.022);
+}
+function halt() {
+  drive=false;waiting=null;revision++;clearInterval(clock);clock=null;
+  voiceChanged?.();
+  if(!ctx)return;
+  clearBrief();retire(track,.022);track=null;
+  settle(master.gain,0,.009);
+  const suspend=()=>{if(!running())try{ctx.suspend()?.catch(()=>{});}catch(_){}};
+  if(hidden)suspend();else suspendLater=setTimeout(suspend,62);
+}
+let requested=false;
+function unlock() {
+  requested=true;
+  if(muted || hidden || document.hidden || !gesture || !ensure()) return;
+  clearTimeout(suspendLater);
+  if(ctx.state!=='running')try{ctx.resume()?.catch(()=>{});}catch(_){}
+  if(clock!=null)return;
+  unlocked=true;
+  settle(master.gain,.94,.016);mix();load();
+  clock=setInterval(tick,43);tick();
+  if(wantedMusic)switchMusic(wantedMusic);
+}
+function trusted(e) {
+  if(!e.isTrusted)return;
+  gesture=true;
+  if(requested && (!ctx || ctx.state!=='running'))unlock();
+}
+for(const k of ['pointerdown','pointerup','keydown','touchend','click'])
+  document.addEventListener(k,trusted,{capture:true,passive:true});
+function hide(on) {
+  if(hidden===on)return;
+  hidden=on;
+  if(on)halt();else if(requested)unlock();
+}
+document.addEventListener('visibilitychange',()=>hide(!!document.hidden));
+window.addEventListener('pagehide',()=>hide(true));
+window.addEventListener('pageshow',()=>hide(!!document.hidden));
 
-export const sfx = {
-  isMuted() { return muted; },
-  setMuted(val) {
-    muted = !!val;
-    try {
-      if (new URLSearchParams(location.search).get('sessiz') !== '1') {
-        localStorage.setItem('ayi:sessiz', muted ? '1' : '0');
-      }
-    } catch (_) {}
-    if (master && ctx) {
-      master.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.04);
-    }
-    if (muted && engine && ctx) {
-      engine.active = false;
-      engine.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
-    }
-    if (!muted) {
-      if (!ctx) sfx.unlock();
-      else { try { ctx.resume?.(); } catch (_) {} }
-      if (wantedMusic && !track) sfx.music(wantedMusic);
-    }
+export const sfx={
+  unlock, play, music, ambience, setEngine, motion,
+  isMuted(){return muted;},
+  setMuted(on) {
+    muted=!!on;
+    try{if(!temporary)localStorage.setItem('ayi:sessiz',muted?'1':'0');}catch(_){}
+    if(muted)halt();else unlock();
   },
-  unlock() {
-    if (muted) return;
-    if (!ensure()) return;
-    try {
-      ctx.resume?.();
-      const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();
-      s.buffer = b; s.connect(ctx.destination); s.start(0);
-    } catch (_) {}
-    unlocked = true; yukle();
-    if (wantedMusic && !track) sfx.music(wantedMusic);
+  pauseWorld(on){paused=!!on;if(paused)drive=false;mix();},
+  setSpeaking(on){if(speaking===!!on)return;speaking=!!on;mix();},
+  getVolume(){return {...vol};},
+  setVolume(s,m,v) {
+    if(Number.isFinite(s))vol.sfx=clamp(s);
+    if(Number.isFinite(m))vol.music=clamp(m);
+    if(Number.isFinite(v))vol.voice=clamp(v);
+    try{localStorage.setItem(mixKey,JSON.stringify(vol));}catch(_){}
+    mix();voiceChanged?.();
   },
-  play(name, opts) {
-    if (muted || !ctx || !unlocked || (!EFEKT[name] && !tampon[name])) return;
-    try {
-      const now = ctx.currentTime;
-      if (MIN_GAP[name] && now - (lastPlay[name] || -1) < MIN_GAP[name]) return;
-      lastPlay[name] = now;
-      const pitch = opts && typeof opts.pitch === 'number' ? opts.pitch : 1;
-      if (!calDosya(name, now + 0.005, pitch)) EFEKT[name]?.(now + 0.005, pitch);
-    } catch (_) {}
-  },
-  music(name) {
-    wantedMusic = name || null;
-    if (muted || !ctx || !unlocked) return;
-    if (track && track.name === name) return;
-    try {
-      const now = ctx.currentTime;
-      if (track) {   // eski parçayı yumuşakça kıs
-        const old = track.bus, oldSrc = track.src;
-        if (oldSrc) setTimeout(() => { try { oldSrc.stop(); } catch (_) {} }, 900);
-        old.gain.setValueAtTime(old.gain.value, now);
-        old.gain.linearRampToValueAtTime(0.0001, now + 0.6);
-        setTimeout(() => { try { old.disconnect(); } catch (_) {} }, 900);
-        track = null;
-      }
-      if (!name) return;
-      if (MUZIK[name]) {
-        const bus = ctx.createGain(); bus.gain.value = 0.0001; bus.connect(musicBus);
-        const tr = { name, bus, src: null }; track = tr;
-        muzikYukle(name).then(buf => {
-          if (track !== tr) return;   // bu arada başka parçaya geçildi
-          if (!buf) { track = null; bus.disconnect(); if (PARCALAR[name]) { const w = wantedMusic; wantedMusic = null; prosedurel(name); wantedMusic = w; } return; }
-          const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(bus);
-          const t = ctx.currentTime; src.start(t + 0.05); tr.src = src;
-          bus.gain.setValueAtTime(0.0001, t); bus.gain.linearRampToValueAtTime(MUZIK_KAZANC[name] ?? 0.5, t + 1.2);
-        });
-        return;
-      }
-      prosedurel(name);
-    } catch (_) {}
-  },
-  ambience(region) {
-    if (muted || !ctx || ctx.state !== 'running' || speaking || track?.name !== region) return;
-    const t = ctx.currentTime + 0.02;
-    const dest = track.bus;
-    if (region === 'sahil') {
-      noise(t, 2.6, { gain: 0.14, type: 'lowpass', freq: 1200, to: 370, attack: 0.85, dest });
-      if (Math.random() < 0.45) EFEKT.seagull(t + 0.4);
-    } else if (region === 'mahalle' || region === 'cami') {
-      const pitch = 1550 + Math.random() * 260;
-      tone(pitch, t, 0.13, { type: 'sine', gain: 0.035, to: pitch * 1.35, attack: 0.035, dest });
-      tone(pitch * 1.24, t + 0.21, 0.15, { type: 'sine', gain: 0.026, to: pitch, attack: 0.035, dest });
-    }
-  },
-  setSpeaking(value) { speaking = value; mixMusic(); },
-  setVolume(s, m) {
-    if (typeof s === 'number') vol.sfx = Math.max(0, Math.min(1, s));
-    if (typeof m === 'number') vol.music = Math.max(0, Math.min(1, m));
-    if (sfxBus) sfxBus.gain.value = vol.sfx;
-    mixMusic();
-  },
-  setEngine(active, speed0to1 = 0, throttle = 0) {
-    if (!ctx) return;
-    if (!active || muted || !unlocked) {
-      if (engine && engine.active) {
-        engine.active = false;
-        engine.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.06);
-      }
-      return;
-    }
-    const eng = ensureEngine();
-    if (!eng) return;
-    eng.active = true;
-    const sp = Math.max(0, Math.min(1, speed0to1));
-    const th = throttle ? 14 : 0;
-    const freq = 56 + sp * 75 + th;
-    const cut = 260 + sp * 260 + th * 4;
-    const targetGain = 0.045 * (speaking ? 0.35 : 1);
-    const now = ctx.currentTime;
-    eng.osc.frequency.setTargetAtTime(freq, now, 0.08);
-    eng.lp.frequency.setTargetAtTime(cut, now, 0.08);
-    eng.gain.gain.setTargetAtTime(targetGain, now, 0.08);
-  },
+  // Konuşma modülü tek bir kanala çıkar. Ebeveyn klipleri de aynı miksin
+  // içindedir; mobil Safari'de HTMLAudio.volume salt okunur olsa da çalışır.
+  voiceChannel(){return running()?{ctx,bus:voiceBus}:null;},
+  canNarrate(){return gesture && !muted && !hidden && !document.hidden && vol.voice>0;},
+  onVoiceChange(fn){voiceChanged=fn;},
 };
-
-document.addEventListener('visibilitychange', () => {
-  if (!ctx) return;
-  try {
-    if (document.hidden && engine && engine.active) {
-      engine.active = false;
-      engine.gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.02);
-    }
-    document.hidden ? ctx.suspend() : (unlocked && ctx.resume());
-  } catch (_) {}
-});

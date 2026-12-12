@@ -6,6 +6,8 @@ const STEP = 0.45;        // bu kadar yükseklik basamak sayılır, duvar değil
 
 // Değerler SBA 13.0.8 metadata'sından okunan sabitlere göre (rea analizi, 05-rea-analiz.md):
 // hız 9, zıplama kuvveti 10.355, yerçekimi 25, coyote 0.15, tampon 0.15. Hız 4-5 yaş için düşürüldü.
+import {FEEL} from './surfaces.js';
+
 export const TUNING = {
   speed: 8.0,             // m/s (4-5 yaş için akıcı)
   accel: 40, decel: 48, airAccel: 21,
@@ -118,8 +120,11 @@ export function stepBody(b, input, camYaw, colliders, dt) {
     b.vel.z = Math.cos(b.facing) * 15.5;
   } else {
     b.dashing = false;
-    const tx = wx * T.speed, tz = wz * T.speed;
-    const a = b.grounded ? (mag > 0.01 ? T.accel : T.decel) : T.airAccel;
+    const feel = FEEL[b.surface] || FEEL.asfalt;
+    const tx = wx * T.speed * feel.run, tz = wz * T.speed * feel.run;
+    const turning = b.vel.x * wx + b.vel.z * wz < 0;
+    const a = !b.grounded ? T.airAccel : mag < .01 ? T.decel * feel.brake :
+      T.accel * feel.accel * (turning ? 1.28 : 1);
     const ax = tx - b.vel.x, az = tz - b.vel.z;
     const al = Math.hypot(ax, az), maxA = a * dt;
     if (al > maxA) { b.vel.x += ax / al * maxA; b.vel.z += az / al * maxA; }

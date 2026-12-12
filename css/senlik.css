@@ -163,3 +163,21 @@ button{color:var(--murekkep);font-weight:800;touch-action:manipulation}
 @media(prefers-reduced-motion:reduce){#eylem,.ogretici-el{animation:none}}
 
 .pistte #gardrop-dugme{display:none!important}
+
+/* Sarıyer iskelesi ile görev aynı şeridi paylaşır. Küçük ekranda tek yön düğmesi görünür. */
+#iskele,#surus{position:absolute;left:calc(var(--sol) + 16px);top:calc(var(--hiza) + var(--buton) + 10px);display:flex;align-items:center;gap:7px;padding:7px 13px;min-height:43px;color:white;background:#125e68;border:2px solid #fff9e5;border-radius:22px;box-shadow:0 3px #07425073,0 7px 13px #123a442b;font-weight:900;font-size:16px;font-variant-numeric:tabular-nums}
+#iskele{pointer-events:auto;cursor:pointer;touch-action:manipulation}
+#iskele svg{color:#ffe28e}#iskele:hover,#iskele:focus-visible{background:#0f7479}
+#hud:has(#gorev-sayac:not([hidden])) :is(#iskele,#surus),body.pistte #surus,body.arabada #iskele{display:none}
+#karisim{margin:12px 0 17px;padding:8px 14px 10px;border:1px solid #b0c6b7;border-radius:17px}
+#karisim legend{padding:0 7px;font-size:16px;font-weight:900}
+#karisim label{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:800}
+#karisim input{width:61%;height:30px;margin:2px 0;accent-color:#176957;touch-action:none}
+@media(max-width:800px){#iskele,#surus{font-size:13px;min-height:40px;padding:5px 9px;gap:4px;left:calc(var(--sol) + 8px)}}
+@media(min-width:566px) and (max-width:675px){#surus{top:calc(var(--hiza) + 97px)}}
+@media(max-width:565px){#iskele,#surus{top:calc(var(--hiza) + 99px);min-height:42px}}
+@media(max-height:480px) and (min-width:540px){
+ #bekle:has(#karisim:not([hidden])){width:min(91vw,575px);display:grid;grid-template-columns:1fr 1fr;align-items:center;column-gap:16px}
+ #bekle:not([open]){display:none!important}
+ #karisim{grid-area:1/2/5/3;margin:0}
+}

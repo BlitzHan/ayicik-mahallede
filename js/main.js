@@ -32,13 +32,70 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // ---------------- Kurulum ----------------
 
-// Mahalle Şenliği | ortak denetimler
+// Aynı yol işaretleri oyuncuyu aile görevine veya iskeleye götürür.
+let pierTarget = null;
+const levels = ['fx-seviye','muzik-seviye','ses-seviye'];
+function startPier(){
+  if (paused || busy || inCar || !inGame || activeTrack) return;
+  if (pierTarget) { resetTrail(); return; }
+  const home=W.onPier(body.pos.x,body.pos.z);
+  resetTrail();
+  pierTarget={x:0,z:home ? 9.5 : 27,pier:true,home};
+  goal=pierTarget; follow=true; manualTimer=0; lastProgress=time;
+  lastManualCam=time-4;
+  sfx.play('pop');
+  $('iskele').blur();
+}
+function surfaceAudio(actor,speed,inp,dt){
+  const {x,z}=actor.pos;
+  let coast=0;
+  if(activeTrack) coast=activeTrack.id==='gokkusagi'?0:.77;
+  else if(W.onPier(x,z)) coast=1;
+  else for(const i of W.islands) coast=Math.max(coast,1-Math.abs(Math.hypot(x-i.x,z-i.z)-i.r)/6.5);
+  sfx.motion({surface:activeTrack?'asfalt':actor.surface,speed:Math.min(1,speed),coast,dt,
+    driving:inCar, braking:inCar && inp.car.brake && actor.speed>.35,
+    boosting:inCar && actor.boostTimer>0});
+}
+// Sadece gerçekten basılan, kenardan içerideki zemin güvenli sayılır.
+// Vapur, sıçrama taşı ve kapalı adalar bir sonraki kurtarma noktasını değiştirmez.
+function saveSafe(actor){
+  if(!actor.grounded || !actor.groundCollider)return;
+  const floor=actor.groundCollider, {x,y,z}=actor.pos;
+  if (actor.safe && Math.hypot(actor.safe.x-x,actor.safe.z-z)<.45)return;
+  const inset=actor===carBody ? 1.15 : .78;
+  if (!floor.dock && !floor.island)return;
+  const region=W.regionAt(x,z);
+  if(!region)return;
+  if (!W.reachable().has(region.id)) {
+    // İskeleden çift zıplamayla kıyıdaki yıldız kapısını atlama.
+    recover(actor);
+    return;
+  }
+  if (floor.dock ? !W.onPier(x,z,-inset) :
+      floor.beach || Math.hypot(x-floor.x,z-floor.z)>floor.r-inset)return;
+  actor.safe={x,y,z};
+}
+function recover(actor){
+  const b=actor.safe || (actor===carBody ? W.carSpawn : W.spawn);
+  Object.assign(actor.pos,{x:b.x,y:b.y+.35,z:b.z});
+  Object.assign(actor,{grounded:false,groundCollider:null});
+  if(actor===carBody) Object.assign(actor,{speed:0,vy:0,steer:0,boostTimer:0,reverseWait:0});
+  else {
+    Object.assign(actor.vel,{x:0,y:0,z:0});
+    Object.assign(actor,{dashTimer:0,buffer:0,bouncing:false,jumps:0});
+  }
+  resetTrail(); input.reset(); camGround=null;
+}
 let paused=false, finished=false, elapsed=0, assist=true, trail, follow=false, goal=null, nextGuide=0;
 let camPull=6.65, camGround=null, manualTimer=0, noticeTimer, oldInput='';
 const coarse=()=>matchMedia('(pointer:coarse)').matches || innerWidth<800;
 function pauseGame(won=false){
   if(!inGame||busy||paused)return;
-  paused=true;finished=won;follow=false;
+  paused=true;finished=won;resetTrail();
+  sfx.pauseWorld(true);
+  $('karisim').hidden=won;
+  const mix=sfx.getVolume();
+  [mix.sfx,mix.music,mix.voice].forEach((v,i)=>{$(levels[i]).value=Math.round(v*100)});
   document.body.classList.add('durdu');input.reset();stopSpeak();sfx.setEngine(false);
   $('odul').hidden=!won;
   $('bekle-baslik').textContent=won?'Şampiyonsun!':'Mola';
@@ -56,7 +113,7 @@ function pauseGame(won=false){
   (won?$('yeniden'):$('devam')).focus();
 }
 function resume(){
-  $('bekle').close();paused=finished=false;
+  $('bekle').close();paused=finished=false;sfx.pauseWorld(false);
   document.body.classList.remove('durdu');input.reset();clock.getDelta();
   document.activeElement?.blur();
 }
@@ -72,12 +129,15 @@ function startWalk(){
     const hit=nearestInteractable();
     if(hit&&(hit.n===goal||hit.s===goal)){follow=false;interact(hit);return;}
   }
+  if(pierTarget){resetTrail();return;}
   follow=!follow;nextGuide=0;
   if(follow){sfx.play('pop');lastProgress=time;manualTimer=0}
 }
 function festivalSetup(){
   paintControls();
   $('kisa-yol').onclick=startWalk;
+  $('iskele').onclick=startPier;
+  for(const id of levels) $(id).oninput=()=>sfx.setVolume(...levels.map(k=>Number($(k).value)/100));
   $('destek').onclick=steerHelp;
   $('devam').onclick=resume;
   $('yeniden').onclick=()=>{const track=activeTrack.id;resume();enterTrack(track)};
@@ -96,10 +156,11 @@ function festivalSetup(){
   }
 }
 function resetTrail(){
-  goal=null;follow=false;nextGuide=0;trail?.hide();
+  goal=null;pierTarget=null;follow=false;nextGuide=0;trail?.hide();
   $('kisa-yol').hidden=true;
 }
 function goalText(t){
+  if(t.pier)return t.home?'Mahalleye dön':'İskeleye git';
   if(t.def)return t.def.ad+(t.active?.done?' · Teslim et':' · Konuş');
   if(t.sprite)return (t.npc.active?.gorev.hedef.ikon||'')+' '+cap(esyaAd(t.npc.active?.gorev))+' topla';
   if(t.cube)return 'Bulmacayı çöz';
@@ -117,13 +178,29 @@ function hudTick(dt,inp){
   }
   $('dash-dugme').classList.toggle('recharge',body.dashCd>0);
   $('araba-boost').classList.toggle('recharge',carBody.boostCd>0);
+  const pierButton=$('iskele'), meter=$('surus');
+  const nearPier=W.regionAt(body.pos.x,body.pos.z)?.id==='mahalle';
+  pierButton.hidden=!nearPier || inCar || busy || activeTrack || !!pierTarget;
+  if(!pierButton.hidden){
+    const text=W.onPier(body.pos.x,body.pos.z)?'Mahalleye dön':'İskeleye git';
+    if(pierButton.lastElementChild.textContent!==text)pierButton.lastElementChild.textContent=text;
+  }
+  meter.hidden=!inCar || busy || !!activeTrack;
+  if(!meter.hidden){
+    const surface=({cim:'Çim',kum:'Kum',tas:'Taş',ahsap:'Ahşap',asfalt:'Asfalt'})[carBody.surface]||'';
+    const text=(carBody.speed<-.1?'R · ':'')+Math.round(Math.abs(carBody.speed)*3.6)+' km/sa · '+surface;
+    if(meter.textContent!==text)meter.textContent=text;
+  }
   if(inCar||busy||activeTrack){
     if(!$('kisa-yol').hidden || follow)resetTrail();
     return inp;
   }
-  if(inp.move.x||inp.move.y||inp.dashPressed||inp.jumpPressed||inp.actionPressed)follow=false;
+  if(inp.move.x||inp.move.y||inp.dashPressed||inp.jumpPressed||inp.actionPressed){
+    if(pierTarget)resetTrail();
+    follow=false;
+  }
   if(time>=nextGuide||!goal||goal.taken||goal.open||goal.sprite&&!goal.sprite.parent||goal.def&&goal.active&&!goal.active.done){
-    const t=guideTarget();
+    const t=pierTarget || guideTarget();
     if(t!==goal && follow && goal?.sprite)follow=false;
     goal=t;nextGuide=time+.45;
   }
@@ -131,7 +208,10 @@ function hudTick(dt,inp){
   hint.hidden=!goal;
   const nav=trail.navigate(body.pos,goal,carBody.pos,camYaw,dt,follow);
   if(!nav){follow=false;return inp}
-  if(nav.reached||!nav.canWalk)follow=false;
+  if(nav.reached||!nav.canWalk){
+    if(pierTarget){resetTrail();return inp;}
+    follow=false;
+  }
   const text=follow?'Dur':goalText(goal);
   if($('rota-metin').textContent!==text)$('rota-metin').textContent=text;
   hint.setAttribute('aria-pressed',String(follow));
@@ -140,7 +220,7 @@ function hudTick(dt,inp){
   $('rota-yon').textContent=nav.reached?'✓':'↑';
   if(!follow)return inp;
   manualTimer+=dt;
-  if(manualTimer>26){follow=false;return inp}
+  if(manualTimer>26){resetTrail();return inp}
   return {...inp,move:{x:Math.sin(nav.ang)*.68,y:Math.cos(nav.ang)*.68}};
 }
 function raceClock(u){
@@ -1396,6 +1476,7 @@ function tick(dt, draw = true) {
       }
 
       const normSp = Math.min(1, Math.abs(carBody.speed) / Math.max(1, stats.maxSpeed));
+      surfaceAudio(carBody,normSp,inp,dt);
       sfx.setEngine(true, normSp, inp.car.gas ? 1 : 0);
       carTrailT -= dt;
       if (carTrailT <= 0 && carBody.grounded && normSp > 0.35 && (stats.trail || Math.abs(carBody.steer) > 0.5 || carBody.boostTimer > 0)) {
@@ -1479,7 +1560,9 @@ function tick(dt, draw = true) {
       if (inp.car.exitPressed) {
         exitCar();
       } else {
+        carBody.surface=W.surface(carBody.pos.x,carBody.pos.z,carBody.groundCollider);
         stepCar(carBody, inp.car, stats, W.colliders, dt);
+        saveSafe(carBody);
         if (inp.car.hornPressed) {
           sfx.play('carHorn');
           car.triggerBounce();
@@ -1515,11 +1598,10 @@ function tick(dt, draw = true) {
         // Su kurtarma
         if (carBody.pos.y < -0.6) {
           sfx.play('splash'); fx.burst('splash', carBody.pos.x, 0.1, carBody.pos.z);
-          const b = W.nearestBeach(carBody.pos.x, carBody.pos.z);
-          carBody.pos.x = b.x; carBody.pos.y = b.y + 1.5; carBody.pos.z = b.z;
-          carBody.speed = 0; carBody.vy = 0;
+          recover(carBody);
         }
         const normSp = Math.min(1, Math.abs(carBody.speed) / Math.max(1, stats.maxSpeed));
+        surfaceAudio(carBody,normSp,inp,dt);
         sfx.setEngine(true, normSp, inp.car.gas ? 1 : 0);
         carTrailT -= dt;
         if (carTrailT <= 0 && carBody.grounded && normSp > 0.35 && (stats.trail || Math.abs(carBody.steer) > 0.5 || carBody.boostTimer > 0)) {
@@ -1586,11 +1668,13 @@ function tick(dt, draw = true) {
       car.shadow.visible = cgy > -50;
     }
 
+    body.surface=W.surface(body.pos.x,body.pos.z,body.groundCollider);
     if (!busy) {
       stepBody(body, inp, camYaw, W.colliders, dt);
     } else {
       stepBody(body, { move: { x: 0, y: 0 }, jumpPressed: false, jumpHeld: false }, camYaw, W.colliders, dt);
     }
+    saveSafe(body);
     if (body.jumped) sfx.play('jump');
     if (body.doubleJumped) fx.burst('sparkle', body.pos.x, body.pos.y + 0.5, body.pos.z);
     if (body.dashStarted) { sfx.play('dash'); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
@@ -1606,13 +1690,12 @@ function tick(dt, draw = true) {
     // Su: yumuşakça kıyıya
     if (body.pos.y < -0.8) {
       sfx.play('splash'); fx.burst('splash', body.pos.x, 0.1, body.pos.z);
-      const b = W.nearestBeach(body.pos.x, body.pos.z);
-      body.pos.x = b.x; body.pos.y = b.y + 2; body.pos.z = b.z;
-      body.vel.x = body.vel.y = body.vel.z = 0;
+      recover(body);
     }
 
     const p = body.pos;
     speed = Math.hypot(body.vel.x, body.vel.z) / TUNING.speed;
+    surfaceAudio(body,speed,inp,dt);
     player.group.position.set(p.x, p.y, p.z);
     const target = body.facing;
     let dr = target - player.group.rotation.y;
@@ -1634,9 +1717,9 @@ function tick(dt, draw = true) {
   }
 
   // Otomatik kamera hizalama
-  if (inCar && carBody && !busy && time - lastManualCam > 2.5 && Math.abs(carBody.speed) > 0.3) {
+  if (inCar && carBody && !busy && time - lastManualCam > .95 && Math.abs(carBody.speed) > 0.3) {
     let dy = carBody.yaw + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    camYaw += dy * Math.min(1, dt * 3.8);
+    camYaw += dy * (1-Math.exp(-dt*(4.1+speed*1.85)));
   } else if (!inCar && !busy && follow && time - lastManualCam > 1.5 && speed > 0.2) {
     let dy = body.facing + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     camYaw += dy * Math.min(1, dt * 2.1 * speed);
@@ -1649,13 +1732,19 @@ function tick(dt, draw = true) {
     : inCar && carBody
       ? tmpV.set(carBody.pos.x, carBody.pos.y + 1.35, carBody.pos.z)
       : tmpV.set(body.pos.x, camGround + (busy?1.4:1.64), body.pos.z);
-  const effCamDist = !busy && inCar ? 8.5 : camDist;
+  const effCamDist = !busy && inCar ? 7.5+speed*1.65 : camDist;
   const dirX = Math.sin(camYaw) * Math.cos(camPitch), dirY = Math.sin(camPitch), dirZ = Math.cos(camYaw) * Math.cos(camPitch);
-  const hit = rayHit(W.camRay, camTarget.x, camTarget.y, camTarget.z, dirX, dirY, dirZ, effCamDist);
+  // Merkezle beraber ekranın iki kenarını da gözet. Köşede karakteri kaybetme.
+  let hit = rayHit(W.camRay, camTarget.x, camTarget.y, camTarget.z, dirX, dirY, dirZ, effCamDist);
+  if(!busy)for(let i=-1;i<=1;i+=2){
+    const offset=i*(inCar ? .36 : .25);
+    hit=Math.min(hit,rayHit(W.camRay,camTarget.x+dirZ*offset,camTarget.y,
+      camTarget.z-dirX*offset,dirX,dirY,dirZ,effCamDist));
+  }
   const ceiling=Math.max(0.84,hit-.35);
   camPull=busy ? ceiling : Math.min(ceiling,camPull+(ceiling-camPull)*(1-Math.exp(-dt*5)));
   const d=camPull;
-  const lift = d < 2.2 ? (2.2 - d) * 0.45 : 0;
+  const lift = d < 2.6 ? (2.6 - d) * .69 : 0;
   camera.position.set(camTarget.x + dirX * d, Math.max(0.6, camTarget.y + dirY * d + lift), camTarget.z + dirZ * d);
   camera.lookAt(camTarget.x, camTarget.y + 0.2, camTarget.z);
 
@@ -1846,7 +1935,7 @@ function gameplay(dt) {
 const cap = s => s ? s.charAt(0).toLocaleUpperCase('tr') + s.slice(1) : s;
 
 function animateWorld(dt) {
-  W.fly(time);W.updateCoins(time);
+  W.updateCoins(time);
   for (const s of W.stars) if (!s.taken) { s.mesh.rotation.y += dt * 2; s.mesh.position.y = s.y + Math.sin(time * 2 + s.x) * 0.15; }
   for (const k of W.keys) if (!k.taken) { k.mesh.rotation.y += dt * 2; }
   for (const sp of W.spinners) {
@@ -1885,6 +1974,10 @@ function animateWorld(dt) {
     b.animate({ talking: false }, dt);
   }
   for (const n of npcs) {
+    // Uzak adalardaki ayılar başka binaların içinden çizim maliyeti oluşturmasın.
+    const nearby=(n.x-body.pos.x)**2+(n.z-body.pos.z)**2<34*34;
+    n.model.group.visible=nearby; n.model.shadow.visible=nearby;
+    if(!nearby)continue;
     n.model.animate({ talking: n.talking, speed: 0, grounded: true }, dt);
     n.marker.position.y = 2.3 + Math.sin(time * 3 + n.x) * 0.08;
   }
@@ -1920,7 +2013,7 @@ async function boot() {
     const next = !sfx.isMuted();
     if (next) stopSpeak();
     sfx.setMuted(next);
-    if (!next) { unlockAll(); if (inGame && currentRegion) sfx.music(currentRegion.music); else if (!inGame) sfx.music('baslik'); }
+    if (!next) unlockAll(); // sfx kaldığı parçayı (yarış dâhil) sürdürür.
     syncMuteBtn();
   });
   syncMuteBtn();
@@ -1932,7 +2025,10 @@ async function boot() {
   camera.position.set(20, 25, 40); camera.lookAt(20, 0, -20);
   $('yukleniyor').classList.add('bitti');
   setTimeout(() => $('yukleniyor')?.remove(), 240);
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' ||
+      ['127.0.0.1','localhost'].includes(location.hostname))) {
+    navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(e=>console.warn('Çevrimdışı kopya yenilenemedi',e));
+  }
   requestAnimationFrame(frame);
 }
 boot();

@@ -5,7 +5,10 @@ import { toon, collapse } from './bear.js';
 import * as P from './props.js';
 import { createSky } from './sky.js';
 import { createWater } from './water.js';
-import { parkFloor, decorateStreet, skyline, flyingBalloon } from './festival.js';
+import { villas,city } from './sariyer.js';
+import {buildPier} from './iskele.js';
+import {surfaceMap} from '../engine/surfaces.js';
+import { parkFloor, decorateStreet, skyline } from './festival.js';
 import { decorateIsland } from './decor.js';
 
 export const REGIONS = [
@@ -29,20 +32,22 @@ export function buildWorld(scene) {
   };
 
   // --- Gökyüzü, ışık, su ---
-  scene.fog = new THREE.Fog('#fff2d7', 14, 141);
-  W.sky = createSky(scene, { top: '#279ae0', horizon: '#bce7ef' });
-  scene.add(new THREE.HemisphereLight('#fff9ef', '#d7bda9', 1.58));
+  scene.fog = new THREE.Fog('#ffe7c5', 12, 121);
+  W.sky = createSky(scene, { top: '#278ced', horizon: '#ffefd2', sunDir: new THREE.Vector3(-.49,.32,-1) });
+  scene.add(new THREE.HemisphereLight('#e4f5ff', '#f2bd95', 1.28));
   // Güneş: ayıyı takip eden gölge haritası (yalnız çevredeki ~25 m gölge çizilir)
-  const sun = new THREE.DirectionalLight('#fff1de', 2.05);
+  const sun = new THREE.DirectionalLight('#fff0d9', 2.42);
   const strong = (navigator.hardwareConcurrency || 4) > 4 && (navigator.deviceMemory || 4) > 3;
   sun.castShadow = true;
   sun.shadow.mapSize.set(strong ? 1536 : 768, strong ? 1536 : 768);
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 120 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
   scene.add(sun); scene.add(sun.target);
-  const SUN_OFS = new THREE.Vector3(-25, 36, 13);
+  const SUN_OFS = new THREE.Vector3(-27, 36, 15);
   W.updateSun = (x, y, z) => { sun.position.set(x + SUN_OFS.x, y + SUN_OFS.y, z + SUN_OFS.z); sun.target.position.set(x, y, z); };
   W.updateSun(0, 0, 0);
+  const bounce = new THREE.DirectionalLight('#c8e9ff',.55);
+  bounce.position.set(7,4,-6);scene.add(bounce);
 
 
   // --- Yardımcılar ---
@@ -243,7 +248,8 @@ export function buildWorld(scene) {
     paving.setColorAt(i, new THREE.Color(['#e6c493', '#f5daaa', '#dfb88a'][i % 3]));
   }
   paving.receiveShadow = true;
-  scene.add(paving);
+  // Yolun yüzeyi parkFloor tarafından eğrinin tamamı boyunca taşla döşenir.
+  paving.geometry.dispose();
   const h = place(P.house(6, 3.5, 5), -7, GROUND, -5); addBox(-10, GROUND, -7.5, -4, GROUND + 4.5, -2.5);
   const h2 = place(P.house(4.5, 3, 4, '#e3f2fd', '#1e88e5'), 7, GROUND, -9, -0.4); addBox(4.7, GROUND, -11, 9.3, GROUND + 4, -7);
   for (const [x, z, s] of [[11, -1, 1], [-12, 5, 1.1], [-13, -5, 0.9], [13, 9, 0.8]]) { place(P.tree(0, 0, 0, s), x, GROUND, z); addCyl(x, z, 0.4 * s, GROUND, GROUND + 2.2 * s); foliage(x, z, s); }
@@ -253,8 +259,8 @@ export function buildWorld(scene) {
   for (const s of [-1, 1]) P.mesh(new THREE.BoxGeometry(0.25, 2.4, 0.25), '#6d4c41', s * 2.4, 0.6, 0, board);
   for (let i = 0; i < 4; i++) {
     const fr = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), new THREE.MeshBasicMaterial({ map: P.emojiTexture(['❤️', '🏡', '🌷', '⭐'][i], 128, '#fff8e1') }));
-    fr.position.set(-1.8 + i * 1.2, 2.3, 0.12); board.add(fr);
-    P.mesh(new THREE.BoxGeometry(1.2, 1.2, 0.05), '#ffd54f', -1.8 + i * 1.2, 2.3, 0.08, board);
+    fr.position.set(-1.8 + i * 1.2, 2.3, 0.17); board.add(fr);
+    P.mesh(new THREE.BoxGeometry(1.2, 1.2, 0.05), '#ffd54f', -1.8 + i * 1.2, 2.3, 0.135, board);
     W.photoFrames.push(fr);
   }
 
@@ -487,7 +493,10 @@ export function buildWorld(scene) {
     W.birds.push({ ...b, fly: true, t: i * 1.3, cx: 52 + (i % 2) * 15, cz: (i - 2) * 4, r: 6 + i, h: 7 + i });
   }
 
-  // Altınlar: tek örneklenmiş ağ (68 çizim yerine 1)
+  buildPier(scene,W,{addBox,addCoin});
+  W.surface=surfaceMap(W);
+
+  // Altınlar ve üzerlerindeki yıldızlar, sayıdan bağımsız iki çizim.
   const coinIM = new THREE.InstancedMesh(coinGeo, coinMat, W.coins.length);
   W.coins.forEach((c, i) => { c.i = i; });
   scene.add(coinIM);
@@ -514,7 +523,7 @@ export function buildWorld(scene) {
 
   // Hareket etmeyen her şeyi malzemeye göre birleştir: ~1100 nesne → birkaç düzine çizim.
   decorateStreet(scene,[[h,6,3.5,5,'#b64834'],[h2,4.5,3,4,'#236380']]);
-  skyline(scene);
+  skyline(scene);villas(scene,[[h,6,3.5,5],[h2,4.5,3,4]],board,ward);city(scene);
   const dynamic = new Set([
     coinIM,stamp,
     ...W.stars.map(s => s.mesh), ...W.keys.map(k => k.mesh),
@@ -524,7 +533,7 @@ export function buildWorld(scene) {
     W.garage.door, W.garage.pad,
   ]);
   mergeStatic(scene, dynamic);
-  W.fly = flyingBalloon(scene);
+
 
   // Su (adalara göre sığ renk ve köpük) ve ada süsleri; birleştirmeden sonra eklenir (InstancedMesh birleşmez)
   W.waterFx = createWater(scene, { size: 500, level: 0, islands: W.islands.map(i => ({ x: i.x, z: i.z, r: i.r })) });
@@ -532,14 +541,14 @@ export function buildWorld(scene) {
     // Bina, ağaç, taş, köprü gibi her çarpıştırıcının çevresi süssüz kalır; NPC yerleri ve doğuş noktası da
     const avoid = parkFloor(scene, isl, k, colliders);
     for (const c of colliders) {
-      if (c.island || c.path) continue;
+      if (c.island || c.path || c.dock || c.rail) continue;
       const cx = c.type === 'cyl' ? c.x : (c.min.x + c.max.x) / 2, cz = c.type === 'cyl' ? c.z : (c.min.z + c.max.z) / 2;
       const cr = c.type === 'cyl' ? c.r : Math.hypot(c.max.x - c.min.x, c.max.z - c.min.z) / 2;
       if (Math.hypot(cx - isl.x, cz - isl.z) < isl.r + cr + 2 && cr < 20) avoid.push({ x: cx, z: cz, r: cr + 0.4 });
     }
     for (const slots of Object.values(W.npcSlots)) for (const [nx, nz] of slots) avoid.push({ x: nx, z: nz, r: 1.2 });
     if (isl.region === 'mahalle') {
-      avoid.push(...pathSpots);
+      avoid.push(...pathSpots, {x:0,z:15,r:3.7}, {x:-15,z:0,r:3.6}, {x:13,z:9,r:3.4});
       avoid.push({ x: W.carSpawn.x, z: W.carSpawn.z, r: 2.2 });
       avoid.push({ x: W.trackGate.x, z: W.trackGate.z, r: 2.0 });
       avoid.push({ x: W.garage.x, z: W.garage.z - 0.6, r: 3.4 });
@@ -550,6 +559,7 @@ export function buildWorld(scene) {
 
   // Bölge bulucu
   W.regionAt = (x, z) => {
+    if (W.onPier(x,z,.45)) return REGIONS[0];
     let best = null, bd = Infinity;
     for (const r of REGIONS) { const d = Math.hypot(x - r.x, z - r.z) - r.r; if (d < bd) { bd = d; best = r; } }
     return bd < 6 ? best : null;
@@ -587,20 +597,25 @@ function mergeStatic(scene, dynamic) {
   scene.updateMatrixWorld(true);
   const groups = new Map(), victims = [], renk = new Map();
   // Düz renkli opak toon malzemeler tek ağda birleşir; renk köşe rengi olarak taşınır (çizim çağrısı azalır)
-  const VC = 'vc';
+  const VC = 'vc:';
   let vcMat = null;
   const duz = m => m.isMeshToonMaterial && !m.transparent && !m.map && !m.vertexColors && m.emissive.getHex() === 0 && m.side === THREE.FrontSide;
   const isDynamic = o => { for (let p = o; p; p = p.parent) if (dynamic.has(p)) return true; return false; };
   scene.traverse(o => {
-    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || isDynamic(o)) return;
+    // Gökyüzü ve bulutlar kendi kamera/animasyon matrislerinde kalmalı.
+    if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || isDynamic(o) ||
+        o.material.isShaderMaterial || o.material.fog===false) return;
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
     if (!g.attributes.normal) g.computeVertexNormals();
     g.applyMatrix4(o.matrixWorld);
     let key = o.material;
     const hazir = o.material.vertexColors && o.material.isMeshToonMaterial && g.attributes.color;   // collapse ile renklenmiş parça
     if (duz(o.material) || hazir) {
-      key = VC; renk.set(g, hazir ? null : o.material.color);
-      vcMat ||= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: o.material.gradientMap });
+      // Uzak parselleri tek adımda kırpabilmek için görünür renkli ağları böl.
+      const e=o.matrixWorld.elements;
+      key = VC + Math.floor((e[12]+12)/24)+':'+Math.floor((e[14]+12)/24);
+      renk.set(g, hazir ? null : o.material.color);
+      vcMat ||= new THREE.MeshPhongMaterial({ vertexColors:true, specular:'#181817', shininess:11 });
     }
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(g);
@@ -608,10 +623,10 @@ function mergeStatic(scene, dynamic) {
   });
   for (const o of victims) o.parent.remove(o);
   for (const [key, geos] of groups) {
-    const mat = key === VC ? vcMat : key;
+    const mat = typeof key==='string' ? vcMat : key;
     let n = 0; for (const g of geos) n += g.attributes.position.count;
     const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), uv = new Float32Array(n * 2);
-    const col = key === VC ? new Float32Array(n * 3) : null;
+    const col = mat===vcMat ? new Float32Array(n * 3) : null;
     let k = 0;
     for (const g of geos) {
       const c = g.attributes.position.count;

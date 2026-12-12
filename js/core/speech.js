@@ -2,7 +2,6 @@
 import { sfx } from './sfx.js';
 import { store } from './store.js';
 
-let current = null;      // çalan <audio> ya da utterance
 let trVoice = null;
 let voicesReady = false;
 
@@ -78,142 +77,268 @@ export async function preload(text, { voice, alt } = {}) {
 // iOS: tek bir yeniden kullanılan <audio>; ilk dokunuşta açılır.
 const el = new Audio();
 el.preload = 'auto';
-let sesAcik = false;
-let bekleyen = null;     // çalan klibin bitiş çözücüsü
-const SESSIZ = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
-
+// Bu öğe sadece Web Audio'nun çözemediği yerel dosyalar için yedek.
+const SESSIZ='data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQIAAAAAAA==';
+let ready=false, active=null, queued=null, captionEl=null, captionTimer, lastText='', lastEnd=-1e5;
 export function unlockAudio() {
-  // iOS konuşma sentezini ilk dokunuşta açar.
-  if ('speechSynthesis' in window) {
-    try {
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      speechSynthesis.speak(u);
-    } catch (_) {}
-    if (!voicesReady) pickVoice();
-  }
-  if (!sesAcik) {
-    sesAcik = true;
-    try {
-      el.src = SESSIZ;
-      el.play().then(() => { if (el.src === SESSIZ) el.pause(); }).catch(() => {});
-    } catch (_) {}
-  }
+  if (!sfx.canNarrate()) return;
+  if (!voicesReady) pickVoice();
+  if (ready) return;
+  ready=true;
+  try {
+    if ('speechSynthesis' in window) {
+      const silent=new SpeechSynthesisUtterance(' ');
+      silent.volume=0;silent.lang='tr-TR';speechSynthesis.speak(silent);
+    }
+    el.src=SESSIZ;
+    el.play()?.then(()=>{if(el.src===SESSIZ)el.pause();}).catch(()=>{});
+  } catch(_) {}
 }
-
-let konusuyor = false;
-export function isSpeaking() { return konusuyor; }
-
-export function stopSpeak() {
-  seq++;
-  konusuyor = false;
-  caption('');
-  sfx.setSpeaking(false);
-  try { el.pause(); } catch (_) {}
-  const b = bekleyen; bekleyen = null;
-  if (b) b();
-  current = null;
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
-}
-
-// Paylaşılan <audio> ile bir url'yi çalar; bitince (ya da durdurulunca) çözülür.
-function oynatUrl(url) {
-  return new Promise(resolve => {
-    let bitti = false, zt;
-    const fin = () => {
-      if (bitti) return; bitti = true; clearTimeout(zt);
-      el.onended = el.onerror = null;
-      if (bekleyen === fin) bekleyen = null;
-      resolve();
-    };
-    bekleyen = fin;
-    el.onended = el.onerror = fin;
-    zt = setTimeout(fin, 20000);
-    el.src = url;
-    el.play().catch(fin);
-  });
-}
-
-let seq = 0;   // en yeni konuşma çağrısı; eskileri iptal eder
-
-async function playClip(keys, my) {
-  let blob = null;
-  for (const key of [].concat(keys || [])) {   // anahtar ya da öncelik sırasıyla anahtar listesi
-    try { blob = await store.getClip(key); } catch (_) {}
-    if (blob) break;
-  }
-  if (!blob) return false;
-  if (my !== seq) return true;                  // araya yeni konuşma girdi
-  const url = URL.createObjectURL(blob);
-  await oynatUrl(url);
-  URL.revokeObjectURL(url);
-  return true;
-}
-
-async function playGenerated(text, voice, alt, my) {
-  await listeYukle();
-  const yollar = cozumle(text, voice, alt);
-  if (!yollar) return false;
-  let blobs;
-  try { blobs = await Promise.all(yollar.map(klipBlob)); } catch (_) { return false; }
-  for (const b of blobs) {
-    if (my !== seq) return true;
-    const url = URL.createObjectURL(b);
-    await oynatUrl(url);
-    URL.revokeObjectURL(url);
-  }
-  return true;
-}
-
-function tts(text) {
-  return new Promise(resolve => {
-    if (!('speechSynthesis' in window) || !text) return resolve();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'tr-TR';
-    if (trVoice) u.voice = trVoice;
-    u.rate = 0.98;    // küçük çocuk için biraz yavaş
-    u.pitch = 1;
-    let done = false;
-    let timeout;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timeout);
-      if (bekleyen === finish) bekleyen = null;
-      resolve();
-    };
-    bekleyen = finish;
-    u.onend = u.onerror = finish;
-    // Bazı Android sürümleri onend'i hiç çağırmaz.
-    timeout = setTimeout(finish, 1200 + text.length * 90);
-    current = u;
-    speechSynthesis.speak(u);
-  });
-}
-
-// Altyazı: ebeveyn için küçük metin (çocuk okumuyor).
-let captionEl = null;
 function caption(text) {
-  captionEl ??= document.getElementById('altyazi');
-  if (!captionEl) return;
-  captionEl.textContent = text || '';
-  captionEl.classList.toggle('acik', !!text);
+  clearTimeout(captionTimer);
+  captionEl ||= document.getElementById('altyazi');
+  if(!captionEl)return;
+  captionEl.textContent=text || '';captionEl.classList.toggle('acik',!!text);
+}
+function showSilent(text) {
+  caption(text);
+  captionTimer=setTimeout(()=>caption(''),Math.min(6300,Math.max(1350,640+text.length*54)));
+}
+export function isSpeaking(){return !!active;}
+function finish(job,interrupted=false) {
+  if(!job || job!==active)return;
+  active=null;
+  clearTimeout(job.limit);
+  job.stop?.();
+  if(!interrupted){lastText=job.id;lastEnd=performance.now();}
+  caption('');job.resolve();
+  if(!interrupted && queued && sfx.canNarrate()) {
+    const next=queued;queued=null;begin(next,114);
+  } else sfx.setSpeaking(false);
+}
+function dropQueue() {
+  const old=queued;queued=null;old?.resolve();
+}
+export function stopSpeak() {dropQueue();finish(active,true);caption('');lastText='';}
+sfx.onVoiceChange(()=>{
+  if(!sfx.canNarrate()) {
+    const txt=active?.text;stopSpeak();
+    if(txt&&!document.hidden)showSilent(txt);
+  } else if(active?.html) {
+    try{el.volume=sfx.getVolume().voice;}catch(_){}
+  }
+});
+function wait(job,ms) {
+  return new Promise(resolve=>{
+    const id=setTimeout(()=>{job.stop=null;resolve();},ms);
+    job.stop=()=>{clearTimeout(id);resolve();};
+  });
 }
 
-// text: söylenecek metin (çocuğun adı olabilir). alt: adsız sürüm (üretilmiş klip için).
-export async function speak(text, { key, voice, alt, recordingOnly = false } = {}) {
-  stopSpeak();
-  const my = seq;
-  if (sfx.isMuted?.()) {
-    caption(text);
-    setTimeout(() => { if (my === seq) caption(''); }, 2000);
-    return;
+// Sadece oyunun hazır, tek kanallı anlatım kliplerinde sessiz baş ve sonu
+// bulur. Çok kısık ünsüzler öncesinde 65, sonda 135 ms emniyet payı bulunur.
+function bounds(buffer) {
+  const x=buffer.getChannelData(0),sr=buffer.sampleRate;
+  const w=Math.round(sr*.01);
+  let start=x.length,end=0,energy=0,samples=0,peak=0;
+  for(let i=0;i<x.length;i+=w){
+    let e=0;
+    const stop=Math.min(x.length,i+w);
+    for(let j=i;j<stop;j++){const v=x[j];e+=v*v;peak=Math.max(peak,Math.abs(v));}
+    if(e>w*.000012){start=Math.min(i,start);end=stop;}
+    if(e>w*.001){energy+=e;samples+=stop-i;}
   }
-  sfx.setSpeaking(true);
-  konusuyor = true;
-  caption(text);
-  let ok = await playClip(key, my);
-  if (!recordingOnly && !ok && my === seq) ok = await playGenerated(text, voice, alt, my);
-  if (!recordingOnly && !ok && my === seq) await tts(text);
-  if (my === seq) { caption(''); konusuyor = false; sfx.setSpeaking(false); }
+  const rms=Math.sqrt(energy/Math.max(1,samples));
+  return {
+    a:Math.max(0,Math.round((end>start?start:0)-sr*.065)),
+    b:Math.min(x.length,Math.round((end>start?end:x.length)+sr*.135)),
+    level:Math.min(1.23,Math.max(.66,.137/Math.max(.01,rms)),.77/Math.max(.01,peak))
+  };
+}
+// Dalga biçimi hizalı örtüşme-toplama: küçük bir yavaşlatma yaparken
+// kelimelerin perdesini ve konuşmacıların ses rengini değiştirme.
+// Ebeveynin kaydı bu işlemden geçmez. Yeni ses / konuşmacı üretilmez.
+function spokenBuffer(ctx,buffer,rate) {
+  const {a,b,level}=bounds(buffer);
+  let x=buffer.getChannelData(0).subarray(a,b);
+  if(rate>=1 || x.length<buffer.sampleRate*.17)return {buffer,offset:a/buffer.sampleRate,length:(b-a)/buffer.sampleRate,level};
+  const sr=buffer.sampleRate,h=Math.round(sr*.022),radius=Math.round(sr*.0065);
+  // Kayıttaki uzun dijital nokta boşluklarında nefes payını koru.
+  const pieces=[];let run=0,prev=0;
+  for(let i=0;i<x.length;i++) {
+    if(Math.abs(x[i])<.0011){run++;continue;}
+    if(run>sr*.64){
+      pieces.push(x.subarray(prev,i-run+Math.round(sr*.205)));
+      prev=i-Math.round(sr*.195);
+    }
+    run=0;
+  }
+  if(pieces.length){
+    pieces.push(x.subarray(prev));
+    x=new Float32Array(pieces.reduce((n,p)=>n+p.length,0));let i=0;
+    for(const p of pieces){x.set(p,i);i+=p.length;}
+  }
+  const step=Math.max(2,Math.round(sr/8000)),jump=Math.max(2,Math.round(sr/12000));
+  const out=ctx.createBuffer(1,Math.round(x.length/rate),sr), y=out.getChannelData(0);
+  y.set(x.subarray(0,2*h));
+  for(let dst=h;dst<y.length-h;dst+=h){
+    let pos=Math.round(dst*rate),best=-Infinity;
+    const l=Math.max(0,pos-radius),r=Math.min(x.length-2*h,pos+radius);
+    if(r<l) {
+      const remaining=y.length-dst;
+      const base=x.length-remaining;
+      for(let j=0;j<remaining;j++){
+        const w=Math.min(1,j/h);
+        y[dst+j]=(1-w)*y[dst+j]+w*x[base+j];
+      }
+      break;
+    }
+    for(let src=l;src<=r;src+=jump){
+      let xy=0,xx=.000001;
+      for(let j=0;j<h;j+=step){let v=x[src+j];xy+=v*y[dst+j];xx+=v*v;}
+      const rel=xy/Math.sqrt(xx);
+      if(rel>best){best=rel;pos=src;}
+    }
+    for(let j=0;j<h;j++) {
+      const w=j/h;
+      y[dst+j]=(1-w)*y[dst+j]+w*x[pos+j];
+    }
+    const tail=Math.min(h,y.length-dst-h);
+    y.set(x.subarray(pos+h,pos+h+tail),dst+h);
+  }
+  return {buffer:out,offset:0,length:out.duration,level};
+}
+function playBuffer(job,channel,data) {
+  const {ctx,bus}=channel;
+  const {buffer,offset=0,length=buffer.duration,level=1}=data;
+  return new Promise((resolve,reject)=>{
+    const s=ctx.createBufferSource(),g=ctx.createGain(),t=ctx.currentTime+.019;
+    s.buffer=buffer;s.connect(g);g.connect(bus);
+    g.gain.setValueAtTime(0,t);
+    g.gain.linearRampToValueAtTime(level,t+Math.min(.007,length*.19));
+    g.gain.setValueAtTime(level,t+length*.98);
+    g.gain.linearRampToValueAtTime(0,t+length);
+    const end=()=>{s.onended=null;job.stop=null;resolve(true);};
+    job.stop=()=>{
+      try{
+        const now=ctx.currentTime;g.gain.cancelScheduledValues(now);
+        g.gain.setTargetAtTime(0,now,.0028);s.stop(now+.014);
+      }catch(_){}
+      end();
+    };
+    s.onended=end;
+    try{s.start(t,offset,length);}catch(err){job.stop=null;reject(err);}
+  });
+}
+function fromElement(job,blob,rate) {
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(blob);
+    let ended=false;
+    const fin=ok=>{
+      if(ended)return;
+      ended=true;job.html=false;job.stop=null;
+      el.onended=el.onerror=null;
+      try{el.pause();el.removeAttribute('src');}catch(_){}
+      URL.revokeObjectURL(url);resolve(ok);
+    };
+    job.html=true;job.stop=()=>fin(false);
+    el.onended=()=>fin(true);el.onerror=()=>fin(false);
+    try{
+      el.src=url;el.preservesPitch=true;el.playbackRate=rate;
+      el.volume=sfx.getVolume().voice;el.play()?.catch(()=>fin(false));
+    }catch(_){fin(false);}
+  });
+}
+async function playBlob(job,blob,voice) {
+  const channel=sfx.voiceChannel();
+  const rate=!voice || voice==='nine' ? 1 : voice==='kalin'?.98:voice==='cocuksu'?.911:.938;
+  if(channel) {
+    try{
+      const bytes=await blob.arrayBuffer();
+      if(job!==active)return true;
+      const buffer=await new Promise((ok,no)=>channel.ctx.decodeAudioData(bytes,ok,no));
+      if(job!==active)return true;
+      // Hiçbir aile kaydını kırpma, hızlandırma veya tekrar oluşturma.
+      const data=voice?spokenBuffer(channel.ctx,buffer,rate):{buffer};
+      return await playBuffer(job,channel,data);
+    }catch(_){}
+  }
+  if(job!==active)return true;
+  return fromElement(job,blob,rate);
+}
+async function recorded(job,keys) {
+  for(const key of [].concat(keys||[])) {
+    if(job!==active)return true;
+    try {
+      const blob=await store.getClip(key);
+      if(blob && job===active && await playBlob(job,blob,null))return true;
+    }catch(_){}
+  }
+  return false;
+}
+async function generated(job,voice,alt) {
+  await listeYukle();
+  if(job!==active)return true;
+  const paths=cozumle(job.text,voice,alt);
+  if(!paths)return false;
+  const blobs=await Promise.all(paths.map(klipBlob));
+  for(const [i,b] of blobs.entries()){
+    if(job!==active)return true;
+    if(i)await wait(job,95);
+    if(job!==active)return true;
+    if(!await playBlob(job,b,paths[i].split('/')[0]))return !!i;
+  }
+  return true;
+}
+function fallback(job) {
+  if(!('speechSynthesis' in window))return Promise.resolve(false);
+  pickVoice();
+  // Türkçe bulunmadığında yabancı bir sesle Türkçe okutma.
+  if(voicesReady && !trVoice)return Promise.resolve(false);
+  return new Promise(resolve=>{
+    const u=new SpeechSynthesisUtterance(job.text);
+    u.lang='tr-TR';if(trVoice)u.voice=trVoice;
+    u.rate=.885;u.pitch=1;u.volume=sfx.getVolume().voice;
+    const fin=ok=>{u.onend=u.onerror=null;job.stop=null;resolve(ok);};
+    job.stop=()=>{fin(false);try{speechSynthesis.cancel();}catch(_){}};
+    u.onend=()=>fin(true);u.onerror=()=>fin(false);
+    try{speechSynthesis.speak(u);}catch(_){fin(false);}
+  });
+}
+async function run(job,{key,voice,alt,recordingOnly}) {
+  try {
+    let ok=await recorded(job,key);
+    if(!recordingOnly && !ok && job===active)ok=await generated(job,voice,alt).catch(()=>false);
+    if(!recordingOnly && !ok && job===active)ok=await fallback(job);
+    if(!ok && !recordingOnly && job===active){job.captionOnly=true;await wait(job,Math.min(4400,700+job.text.length*43));}
+  }catch(_){}
+  finally{finish(job);}
+}
+function begin(job,delay=0) {
+  active=job;caption(job.text);sfx.setSpeaking(true);
+  job.limit=setTimeout(()=>finish(job),job.options.key?32000:Math.max(5800,job.text.length*125+3500));
+  if(delay)wait(job,delay).then(()=>{if(job===active)run(job,job.options);});
+  else run(job,job.options);
+}
+// Aynı göreve tekrar dokunmak cümleyi kesip başlatmaz. En fazla bir
+// yeni yönerge bekler. Art arda dokunuşlar eski ara yönergeleri biriktirmez.
+// Sayma oyunu ve bilerek değiştirilen ekranlarda anlık yanıt gerekir.
+export function speak(text,options={}) {
+  text=norm(text);
+  if(!text)return Promise.resolve();
+  const id=JSON.stringify([text,options.voice,options.key,!!options.recordingOnly]);
+  if(active?.id===id){dropQueue();return active.promise;}
+  if(queued?.id===id)return queued.promise;
+  if(!active && id===lastText && performance.now()-lastEnd<425)return Promise.resolve();
+  if(!sfx.canNarrate()) {showSilent(text);return Promise.resolve();}
+  const job={id,text,options};
+  job.promise=new Promise(resolve=>{job.resolve=resolve;});
+  dropQueue();
+  if(active && !active.captionOnly && !options.interrupt && !options.recordingOnly &&
+      text.length>8 && (active.text.length>8 || active.options.key)) queued=job;
+  else {
+    if(active)finish(active,true);
+    begin(job);
+  }
+  return job.promise;
 }

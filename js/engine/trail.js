@@ -18,7 +18,7 @@ function makeGrid(W){
     const c=o.type==='cyl', top=c?o.y1:o.max.y;
     if(top<.9)continue;
     const floor=top<=1.12;
-    const pad=floor?-.3:.56;
+    const pad = floor ? (o.dock ? .05 : -.3) : .56;
     const x0=Math.ceil(((c?o.x-o.r:o.min.x)-pad-X)/STEP),x1=Math.floor(((c?o.x+o.r:o.max.x)+pad-X)/STEP);
     const z0=Math.ceil(((c?o.z-o.r:o.min.z)-pad-Z)/STEP),z1=Math.floor(((c?o.z+o.r:o.max.z)+pad-Z)/STEP);
     for(let z=Math.max(z0,0);z<=Math.min(N-1,z1);z++)for(let x=Math.max(x0,0);x<=Math.min(N-1,x1);x++){
