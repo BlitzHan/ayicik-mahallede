@@ -36,9 +36,9 @@ Paketleme sırasında içerik bankası, sesler, stil ve modüller tek HTML için
 
 ## Sesler ve görseller
 
-Özgün karakterler, kayıt biçimi, görevler, minigameler ve yarışlar korunur. Ahşap cepheler, kiremitler, çiçekler, yol, iskele, deniz ve uzaktaki Boğaz manzarası kodla çizilir. Yeni motor, zemin efektleri ve ritimler Web Audio ile yapılır; mevcut ses dosyaları korunur.
+Özgün karakterler, kayıt biçimi, görevler, minigameler ve yarışlar korunur. Ahşap cepheler, kiremitler, çiçekler, yol, iskele, deniz ve uzaktaki Boğaz manzarası kodla çizilir. Yeni motor, zemin efektleri ve ritimler Web Audio ile yapılır; Nine Ayı dışındaki mevcut ses dosyaları korunur.
 
-- Konuşmalar: Microsoft Edge Neural TTS (tr-TR-EmelNeural) ile önceden üretildi.
+- Konuşmalar: Nine Ayı için VoxCPM2 ile tasarlanmış sentetik N04 sesi kullanıldı. Diğer konuşmalar Microsoft Edge Neural TTS (tr-TR-EmelNeural) ile önceden üretildi. Kişisel aile kayıtları varsa öncelik yine onlardadır.
 - Efektler: Kenney.nl ses paketleri (CC0).
 - Müzik (CC0, OpenGameArt): "Children's March Theme" (cleytonkauffman), "Happy Adventure (Loop)" (tinyworlds), "Flowerbed Fields [Loop]" (Zane Little Music), "Happy Lullaby" (cynicmusic).
 

@@ -1,5 +1,5 @@
 // Çevrimdışı oynamak için: önce ağ, ağ yoksa önbellek. Sürüm değişince eski önbellek silinir.
-const CACHE = 'ayi-sariyer-v4';
+const CACHE = 'ayi-sariyer-v5';
 const FILES = [
   'js/engine/surfaces.js','js/world/iskele.js','js/world/sariyer.js',
   './', 'index.html', 'manifest.webmanifest', 'icerik/icerik.json',
@@ -12,6 +12,27 @@ const FILES = [
   'js/puzzles/index.js', 'js/parent/panel.js', 'js/ui/gardrop.js', 'js/ui/garaj.js', 'js/ui/pistSec.js', 'css/gardrop.css',
   'ikon/mahalle.webp', 'ikon/ikon-192.png', 'ikon/ikon-512.png',
   'vendor/three.module.min.js',
+  // Nine Ayı: aynı dosya adları altında yenilenen N04 seslerini ilk kurulumda da tazele.
+  'ses/konusma/nine/0f81f62d1d.mp3',
+  'ses/konusma/nine/155d563192.mp3',
+  'ses/konusma/nine/1a441f9702.mp3',
+  'ses/konusma/nine/23e0c66251.mp3',
+  'ses/konusma/nine/4181047d4f.mp3',
+  'ses/konusma/nine/4bce8b0fe7.mp3',
+  'ses/konusma/nine/61bc7263d5.mp3',
+  'ses/konusma/nine/6a78767407.mp3',
+  'ses/konusma/nine/6bd9476f1e.mp3',
+  'ses/konusma/nine/7fa45cdf83.mp3',
+  'ses/konusma/nine/8b66d3d0fa.mp3',
+  'ses/konusma/nine/8ba9b79cff.mp3',
+  'ses/konusma/nine/9d88626145.mp3',
+  'ses/konusma/nine/9f1132c885.mp3',
+  'ses/konusma/nine/a0d3bf9686.mp3',
+  'ses/konusma/nine/a12417b7f2.mp3',
+  'ses/konusma/nine/a7c9024252.mp3',
+  'ses/konusma/nine/a91ec3d301.mp3',
+  'ses/konusma/nine/c9bff3cae4.mp3',
+  'ses/konusma/nine/e576d7e523.mp3',
 ];
 
 self.addEventListener('install', e => {

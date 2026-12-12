@@ -16,8 +16,9 @@
    "rate": "+5%"
   },
   "nine": {
-   "pitch": "-12Hz",
-   "rate": "-15%"
+   "ses": "N04 (VoxCPM2)",
+   "pitch": "+0Hz",
+   "rate": "+0%"
   },
   "kalin": {
    "pitch": "-30Hz",
