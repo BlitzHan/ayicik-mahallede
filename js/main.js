@@ -62,6 +62,7 @@ function checkFirstStep(){
 const levels = ['fx-seviye','muzik-seviye','ses-seviye'];
 function startPier(){
   if (paused || busy || inCar || !inGame || activeTrack) return;
+  if(body.fener){backToPier();return}
   if (pierTarget) { resetTrail(); return; }
   const home=W.onPier(body.pos.x,body.pos.z);
   resetTrail();
@@ -75,17 +76,53 @@ function surfaceAudio(actor,speed,inp,dt){
   const {x,z}=actor.pos;
   let coast=0;
   if(activeTrack) coast=activeTrack.id==='gokkusagi'?0:.77;
-  else if(W.onPier(x,z)) coast=1;
+  else if(actor.fener || W.onPier(x,z)) coast=1;
   else for(const i of W.islands) coast=Math.max(coast,1-Math.abs(Math.hypot(x-i.x,z-i.z)-i.r)/6.5);
   sfx.motion({surface:activeTrack?'asfalt':actor.surface,speed:Math.min(1,speed),coast,dt,
     driving:inCar, braking:inCar && inp.car.brake && actor.speed>.35,
     boosting:inCar && actor.boostTimer>0});
+}
+// Fener isteğe bağlıdır. Her iniş bir sonraki denemenin başlangıç noktası;
+// keşif ödülü ve bakiyesi tek profil yazımında birlikte kaydedilir.
+function landOnBeacon(step){
+  const f=W.fener;
+  body.safe={x:step.x,y:step.y,z:step.z};
+  if(body.fener===step)return;
+  if(step===f.entry && Math.hypot(body.pos.x-step.x,body.pos.z-step.z)>.85 &&
+      (follow || body.pos.z<31.4))return;
+  const guided=follow && goal?.beacon;
+  body.fener=step;
+  resetTrail();lastProgress=time;
+  if(step===f.entry && guided){
+    body.facing=-Math.PI/2;
+    body.pan={yaw:Math.PI/2,pitch:.41,left:1.3};
+  }
+  if(step!==f.finish)return;
+  body.pan={yaw:-.71,pitch:.24,left:1.5};
+  if(!f.prize.visible)return;
+  f.prize.visible=false;
+  const pr=progress();
+  if(pr.kesifler?.sariyerFeneri)return;
+  store.saveProgress({kesifler:{sariyerFeneri:true},altin:(pr.altin||0)+15});
+  coinCombo=0;announceCoins(15);updateHud(false,true);
+  sfx.play('tada');player.triggerCelebrate?.();
+  fx.burst('confetti',step.x,step.y+1.6,step.z);
+}
+function backToPier(){
+  body.safe={x:W.fener.entry.x,y:W.fener.entry.y,z:27};
+  body.pan=null;body.fener=null;recover(body);
+  body.facing=Math.PI;camYaw=0;camPitch=.32;
+  lastProgress=time; sfx.play('pop');
 }
 // Sadece gerçekten basılan, kenardan içerideki zemin güvenli sayılır.
 // Vapur, sıçrama taşı ve kapalı adalar bir sonraki kurtarma noktasını değiştirmez.
 function saveSafe(actor){
   if(!actor.grounded || !actor.groundCollider)return;
   const floor=actor.groundCollider, {x,y,z}=actor.pos;
+  if(actor===body){
+    if(floor.fener){landOnBeacon(floor.fener);return}
+    if(body.fener){body.fener=null;body.pan=null;resetTrail()}
+  }
   if (actor.safe && Math.hypot(actor.safe.x-x,actor.safe.z-z)<.45)return;
   const inset=actor===carBody ? 1.15 : .78;
   if (!floor.dock && !floor.island)return;
@@ -107,7 +144,7 @@ function recover(actor){
   if(actor===carBody) Object.assign(actor,{speed:0,vy:0,steer:0,boostTimer:0,reverseWait:0});
   else {
     Object.assign(actor.vel,{x:0,y:0,z:0});
-    Object.assign(actor,{dashTimer:0,buffer:0,bouncing:false,jumps:0});
+    Object.assign(actor,{dashTimer:0,buffer:0,bouncing:false,jumps:0,airBrakeUsed:false,pan:null});
   }
   resetTrail(); input.reset(); camGround=null;
 }
@@ -150,6 +187,8 @@ function steerHelp(){
 }
 function startWalk(){
   if(paused||busy||!inGame||activeTrack||inCar)return;
+  $('kisa-yol').blur();
+  if (body.fener) {backToPier();return}
   if (goal && Math.hypot(goal.x-body.pos.x,goal.z-body.pos.z)<2.25){
     const hit=nearestInteractable();
     if(hit&&(hit.n===goal||hit.s===goal)){follow=false;interact(hit);return;}
@@ -186,6 +225,7 @@ function resetTrail(){
   $('kisa-yol').hidden=true;
 }
 function goalText(t){
+  if(t.beacon)return 'Fener yolu';
   if(t===firstGuide)return 'Önce Anne Ayı’yla konuş';
   if(t.pier)return t.home?'Mahalleye dön':'İskeleye git';
   if(t.def)return t.def.ad+(t.active?.done?' · Teslim et':' · Konuş');
@@ -214,9 +254,9 @@ function hudTick(dt,inp){
   $('araba-boost').classList.toggle('recharge',carBody.boostCd>0);
   const pierButton=$('iskele'), meter=$('surus');
   const nearPier=W.regionAt(body.pos.x,body.pos.z)?.id==='mahalle';
-  pierButton.hidden=!nearPier || inCar || busy || activeTrack || !!pierTarget;
+  pierButton.hidden=(!nearPier && !body.fener) || inCar || busy || activeTrack || !!pierTarget;
   if(!pierButton.hidden){
-    const text=W.onPier(body.pos.x,body.pos.z)?'Mahalleye dön':'İskeleye git';
+    const text=body.fener?'İskeleye dön':W.onPier(body.pos.x,body.pos.z)?'Mahalleye dön':'İskeleye git';
     if(pierButton.lastElementChild.textContent!==text)pierButton.lastElementChild.textContent=text;
   }
   meter.hidden=!inCar || busy || !!activeTrack;
@@ -227,6 +267,22 @@ function hudTick(dt,inp){
   }
   if(inCar||busy||activeTrack){
     if(!$('kisa-yol').hidden || follow)resetTrail();
+    return inp;
+  }
+  if(body.fener){
+    // Izgara yalnız düz yolu bilir. Su üstünde otomatik yürüyüp düşmek yerine
+    // aynı düğme, görev durumunu değiştirmeden iskeleye döndürür.
+    if($('gorev-sayac').hidden){
+      $('kisa-yol').hidden=true;
+      return inp;
+    }
+    const hint=$('kisa-yol');
+    if(hint.hidden){
+      hint.hidden=false;
+      hint.setAttribute('aria-pressed','false');hint.setAttribute('aria-label','İskeleye dön');
+      $('rota-metin').textContent='İskeleye dön';
+      $('rota-yon').style.transform='none';$('rota-yon').textContent='↩';
+    }
     return inp;
   }
   if(inp.move.x||inp.move.y||inp.dashPressed||inp.jumpPressed||inp.actionPressed){
@@ -454,6 +510,7 @@ async function startGame(fresh=false) {
   }
   player.setScarf(prof().renk || '#e53935');
   const pr0 = progress();
+  W.fener.prize.visible=!pr0.kesifler?.sariyerFeneri;
   player.setFur?.(pr0.kurk || 'klasik');
   player.setCostume(pr0.kostum || null);
   player.setGlasses?.(pr0.gozluk || null);
@@ -610,6 +667,8 @@ function guideTarget() {
   const done = npcs.filter(n => n.active?.done); if (done.length) return near(done);
   if (collectibles.length) return follow && collectibles.includes(goal) ? goal : near(collectibles);
   const pr = progress();
+  if(W.fener.atTurn(p) && (!follow || goal?.beacon))
+    return W.fener.approach;
   const lists = [
     npcs.filter(n => ok.has(n.region) && npcHasWork(n)),
     W.stones.filter(s => ok.has(s.region) && !pr.yildiz?.[s.id]),
@@ -638,7 +697,7 @@ function guideInfo(t) {
 let guideKey = '', guideSpoke = -99;
 function updateGuide() {
   if (!guide) guide = makeGuide();
-  const idle = !firstGuide && time - lastProgress > 15 && !busy && !talkingNpc && !follow;
+  const idle = !firstGuide && !body.fener && !W.fener.atTurn(body.pos) && time - lastProgress > 15 && !busy && !talkingNpc && !follow;
   const t = idle ? guideTarget() : null;
   const dx = t ? t.x - body.pos.x : 0, dz = t ? t.z - body.pos.z : 0, d = Math.hypot(dx, dz);
   guide.visible = !!t && d > 3.5;
@@ -1097,7 +1156,7 @@ function syncCarCollider() {
 function enterCar() {
   if (!car || !carBody || inCar) return;
   endNpcSpeech();
-  resetTrail();inCar = true;
+  resetTrail();body.fener=null;body.pan=null;inCar = true;
   carBody.speed = 0;
   carBody.vy = 0;
   carBody.steer = 0;
@@ -1164,6 +1223,13 @@ function exitCar() {
 
 function summonCarNearPlayer() {
   if (!carBody || !body) return;
+  // Terasın üstüne otomobil getirme; düz ve korkuluklu iskeleye park et.
+  if(body.fener){
+    carBody.safe={x:-9,y:W.fener.entry.y,z:27};
+    Object.assign(carBody.pos,carBody.safe);
+    carBody.speed=0;carBody.vy=0;carBody.yaw=Math.PI/2;
+    syncCarCollider(); return;
+  }
   const d = Math.hypot(body.pos.x - carBody.pos.x, body.pos.z - carBody.pos.z);
   if (d <= 10) return;
   const offsets = [[2.8, 0], [-2.8, 0], [0, 2.8], [0, -2.8], [2.2, 2.2], [-2.2, 2.2]];
@@ -1728,7 +1794,7 @@ function tick(dt, draw = true) {
     } else {
       stepBody(body, { move: { x: 0, y: 0 }, jumpPressed: false, jumpHeld: false }, camYaw, W.colliders, dt);
     }
-    saveSafe(body);
+    if(!busy) saveSafe(body);
     if (body.jumped) sfx.play('jump');
     if (body.doubleJumped) fx.burst('sparkle', body.pos.x, body.pos.y + 0.5, body.pos.z);
     if (body.dashStarted) { sfx.play('dash'); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
@@ -1768,6 +1834,19 @@ function tick(dt, draw = true) {
     const hgt = Math.max(0, p.y - gy);
     player.shadow.scale.setScalar(Math.max(0.4, 1 - hgt * 0.12));
     player.shadow.visible = gy > -50;
+  }
+
+  // Sadece yön yardımıyla gelince ilk pati hizalanır. Manzaraya bakmak
+  // zorunlu değil: yürüyüş, zıplama veya elle kamera panoramayı hemen keser.
+  if(body.pan && !inCar && !busy){
+    const pan=body.pan;
+    if(inp.camDrag || inp.camDragY || inp.recenter || inp.jumpPressed || inp.dashPressed ||
+        input.state.move.x || input.state.move.y || (pan.left-=dt)<=0) body.pan=null;
+    else {
+      const delta=pan.yaw-camYaw, t=1-Math.exp(-dt*5.8);
+      camYaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*t;
+      camPitch+=(pan.pitch-camPitch)*t;
+    }
   }
 
   // Otomatik kamera hizalama
@@ -1989,7 +2068,7 @@ function gameplay(dt) {
 const cap = s => s ? s.charAt(0).toLocaleUpperCase('tr') + s.slice(1) : s;
 
 function animateWorld(dt) {
-  W.updateCoins(time);
+  W.fener.update(time); W.updateCoins(time);
   for (const s of W.stars) if (!s.taken) { s.mesh.rotation.y += dt * 2; s.mesh.position.y = s.y + Math.sin(time * 2 + s.x) * 0.15; }
   for (const k of W.keys) if (!k.taken) { k.mesh.rotation.y += dt * 2; }
   for (const sp of W.spinners) {

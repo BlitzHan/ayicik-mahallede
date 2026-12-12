@@ -4,18 +4,16 @@
 
 const STEP = 0.45;        // bu kadar yükseklik basamak sayılır, duvar değil
 
-// Değerler SBA 13.0.8 metadata'sından okunan sabitlere göre (rea analizi, 05-rea-analiz.md):
-// hız 9, zıplama kuvveti 10.355, yerçekimi 25, coyote 0.15, tampon 0.15. Hız 4-5 yaş için düşürüldü.
 import {FEEL} from './surfaces.js';
 
 export const TUNING = {
   speed: 8.0,             // m/s (4-5 yaş için akıcı)
-  accel: 40, decel: 48, airAccel: 21,
-  gravity: -25,           // SBA: 25
-  jumpV: 10.36,           // SBA: 10.355 → ~2.14 m
+  accel: 40, decel: 48, airAccel: 32, airBrake: 28,
+  gravity: -25,
+  jumpV: 10.36,           // basılı tutunca yaklaşık 2 m
   doubleJumpV: 9.6,
   coyote: 0.18,           // kenardan düştükten sonra zıplama hoşgörüsü
-  buffer: 0.18,           // yere değmeden önce basılan zıplama
+  buffer: 0.22,           // yere değmeden önce basılan zıplama
   fallMax: -22,
   radius: 0.42, height: 1.3,
 };
@@ -25,7 +23,7 @@ export function createBody(x, y, z) {
     pos: { x, y, z }, vel: { x: 0, y: 0, z: 0 },
     grounded: false, groundCollider: null, coyote: 0, buffer: 0, jumps: 0,
     landed: false, jumped: false, doubleJumped: false, bounced: false,
-    dashTimer: 0, dashCd: 0, dashing: false, dashStarted: false, hitCollider: null,
+    dashTimer: 0, dashCd: 0, airBrakeUsed: false, dashing: false, dashStarted: false, hitCollider: null,
     facing: 0,
   };
 }
@@ -108,7 +106,12 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   // Atılma / yuvarlanma (dash)
   b.dashCd = Math.max(0, b.dashCd - dt);
   if (input.dashPressed && b.dashCd <= 0) {
-    b.dashTimer = 0.28;
+    b.dashTimer = b.grounded ? .28 : .22;
+    // Havada bir kez düşüşü yumuşat; yukarı itme veya sınırsız süzülme yok.
+    if (!b.grounded && !b.airBrakeUsed && b.vel.y < -1.5) {
+      b.vel.y = -1.5;
+      b.airBrakeUsed = true;
+    }
     b.dashCd = 0.55;
     b.dashStarted = true;
     if (b.grounded) { b.vel.y = 4.2; b.grounded = false; }
@@ -123,7 +126,8 @@ export function stepBody(b, input, camYaw, colliders, dt) {
     const feel = FEEL[b.surface] || FEEL.asfalt;
     const tx = wx * T.speed * feel.run, tz = wz * T.speed * feel.run;
     const turning = b.vel.x * wx + b.vel.z * wz < 0;
-    const a = !b.grounded ? T.airAccel : mag < .01 ? T.decel * feel.brake :
+    const air = mag < .01 ? T.airBrake : T.airAccel * (turning ? 1.22 : 1);
+    const a = !b.grounded ? air : mag < .01 ? T.decel * feel.brake :
       T.accel * feel.accel * (turning ? 1.28 : 1);
     const ax = tx - b.vel.x, az = tz - b.vel.z;
     const al = Math.hypot(ax, az), maxA = a * dt;
@@ -132,18 +136,26 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   }
 
   // Zıplama (hoşgörülü: coyote + buffer + çift zıplama).
-  if (input.jumpPressed) b.buffer = T.buffer;
-  b.buffer -= dt;
-  b.coyote = b.grounded ? T.coyote : b.coyote - dt;
+  b.buffer = input.jumpPressed ? T.buffer : Math.max(0, b.buffer - dt);
+  b.coyote = b.grounded ? T.coyote : Math.max(0, b.coyote - dt);
   if (b.buffer > 0) {
     if (b.coyote > 0) {
       b.vel.y = T.jumpV; b.jumps = 1; b.coyote = 0; b.buffer = 0; b.grounded = false; b.jumped = true;
     } else if (b.jumps < 2) {
-      b.vel.y = T.doubleJumpV; b.jumps = 2; b.buffer = 0; b.jumped = true; b.doubleJumped = true;
+      // İnişe yakın bir basış sonraki sıçramayı hazırlar. Altında boşluk
+      // varsa bekletme: kenarı kurtarmak için çift zıplama hâlâ kullanılabilir.
+      const floor = b.vel.y < 0 && groundHeightAt(colliders, b.pos.x, b.pos.z, b.pos.y+.02, T.radius);
+      const t = .13;
+      const landing = floor && floor.collider && !floor.collider.bounce &&
+        b.pos.y - floor.y <= -b.vel.y*t - T.gravity*t*t/2 &&
+        supportsXZ(floor.collider, b.pos.x+b.vel.x*t, b.pos.z+b.vel.z*t, T.radius);
+      if (!landing) {
+        b.vel.y = T.doubleJumpV; b.jumps = 2; b.buffer = 0; b.jumped = true; b.doubleJumped = true;
+      }
     }
   }
   // Kısa basış = alçak zıplama
-  if (!input.jumpHeld && b.vel.y > 4 && !b.bouncing) b.vel.y -= 40 * dt;
+  if (!input.jumpHeld && b.vel.y > 6 && !b.bouncing) b.vel.y = Math.max(6, b.vel.y - 21 * dt);
 
   b.vel.y = Math.max(T.fallMax, b.vel.y + T.gravity * dt);
 
@@ -193,6 +205,7 @@ export function stepBody(b, input, camYaw, colliders, dt) {
       }
     }
   }
+  if (b.grounded) b.airBrakeUsed = false;
   return b;
 }
 

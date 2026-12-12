@@ -531,7 +531,7 @@ export function buildWorld(scene) {
   decorateStreet(scene,[[h,6,3.5,5,'#b64834'],[h2,4.5,3,4,'#236380']]);
   skyline(scene);villas(scene,[[h,6,3.5,5],[h2,4.5,3,4]],board,ward);city(scene);
   const dynamic = new Set([
-    coinIM,stamp,
+    coinIM,stamp,W.fener.prize,
     ...W.stars.map(s => s.mesh), ...W.keys.map(k => k.mesh),
     ...W.chests.map(c => c.mesh), ...W.gates.map(g => g.door.parent), ...W.spinners.map(s => s.obj),
     ...W.flags, ...W.birds.map(b => b.group), ...W.pads.map(p => p.mesh), ...W.photoFrames, boat,

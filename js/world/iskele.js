@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {block,bush,line} from './sariyer.js';
 import {mesh} from './props.js';
+import {buildBeacon} from './fener.js';
 
 // Dikdörtgenler örtüşmez. Eski ada yarıçapı, köprü kilitleri ve tüm eski koordinatlar korunur.
 export const PIER = [
@@ -10,7 +11,7 @@ export const PIER = [
 const rails=[
   [-2.8,16,-2.8,24],[2.8,16,2.8,24],[-23,-3,-23,30],[-23,-3,-15.9,-3],
   [-17,3,-15.9,3],[-17,3,-17,24],[-17,24,-2.8,24],[2.8,24,12,24],
-  [-23,30,18,30],[18,7.5,18,30],[14.5,7.5,18,7.5],[12,11,12,24],
+  [-23,30,-8.4,30],[-2.8,30,18,30],[18,7.5,18,30],[14.5,7.5,18,7.5],[12,11,12,24],
 ];
 const blue='#166d80',red='#d54839',gold='#ffd981',ivory='#fff0d6';
 function planks(){
@@ -112,7 +113,8 @@ export function buildPier(scene,W,{addBox,addCoin}){
   block(scene,0,4.27,21,5.6,.84,.17,blue);
   block(scene,0,4.75,21,5.85,.17,.56,'#d47b48');
   W.camOnly.push({type:'box',min:{x:-2.85,y:3.8,z:20.7},max:{x:2.85,y:4.87,z:21.3}});
-  // Batı feneri suyun üzerinde; geçilebilir yolun sınırının dışında.
+  // Batı fenerinin güneyinde su üstü seyir terası.
+  buildBeacon(scene,W,addBox,timber);
   const tx=-27,tz=27;
   const tower=(r1,r2,h,y,col)=>mesh(new THREE.CylinderGeometry(r1,r2,h,16),col,tx,y,tz,scene);
   tower(3,3.6,2,.2,'#77766b');
