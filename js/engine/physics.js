@@ -9,6 +9,8 @@ import {FEEL} from './surfaces.js';
 export const TUNING = {
   speed: 8.0,             // m/s (4-5 yaş için akıcı)
   accel: 40, decel: 48, airAccel: 32, airBrake: 28,
+  runGain: .15,          // tam yönde ritim tuttuğunda +%15, ince ayarda fazladan hız yok
+  strideTime: .92, rollBuffer: .18, chainTime: .98, carryTime: .52,
   gravity: -25,
   jumpV: 10.36,           // basılı tutunca yaklaşık 2 m
   doubleJumpV: 9.6,
@@ -24,7 +26,8 @@ export function createBody(x, y, z) {
     grounded: false, groundCollider: null, coyote: 0, buffer: 0, jumps: 0,
     landed: false, jumped: false, doubleJumped: false, bounced: false,
     dashTimer: 0, dashCd: 0, airBrakeUsed: false, dashing: false, dashStarted: false, hitCollider: null,
-    facing: 0,
+    facing: 0, stride: 0, chain: 0, chainTime: 0, dashBuffer: 0, rollJump: 0,
+    longJump: false, carry: 0, edge: null, caught: false, boost: 0,
   };
 }
 
@@ -76,16 +79,56 @@ function pushOut(c, p, r) {
 export function groundHeightAt(colliders, x, z, maxY, r = 0.2) {
   let best = -Infinity, bestC = null;
   for (const c of colliders) {
+    if (c.disabled) continue;
     const t = top(c);
     if (t <= maxY && t > best && supportsXZ(c, x, z, r)) { best = t; bestC = c; }
   }
   return { y: best, collider: bestC };
 }
 
+// Yalnız işaretli, sabit parkur kenarlarında tutun. Duvar, korkuluk, kapı,
+// yay ve hareketli sallar bu yardımla geçilemez. Baş üstünde de yer olmalı.
+function catchEdge(b,c,colliders,wx,wz){
+  if (!(c.discovery || c.fener) || c.path || c.bounce || c.rail || c.noCatch ||
+      b.grounded || !b.jumps || b.bouncing || b.dashing || b.vel.y < -5 || b.vel.y > 2.2) return false;
+  const y=top(c), rise=y-b.pos.y, m=Math.hypot(wx,wz);
+  if (rise<=.04 || rise>.78 || m<.36) return false;
+  const x=b.pos.x+.63*wx/m,z=b.pos.z+.63*wz/m;
+  if(!supportsXZ(c,x,z,0))return false;
+  for(const o of colliders){
+    if(o===c || o.disabled || o.solid===false || top(o)<=y+.04 || bottom(o)>y+TUNING.height)continue;
+    if(overlapsXZ(o,x,z,TUNING.radius))return false;
+  }
+  b.edge={from:{...b.pos},x,y,z,c,age:0};
+  b.vel.x=b.vel.y=b.vel.z=0;
+  b.caught=true;
+  return true;
+}
+
+export function resetMotion(b){
+  b.stride=b.carry=b.boost=b.chain=b.chainTime=b.rollJump=b.dashTimer=b.dashCd=b.dashBuffer=0;
+  b.coyote=b.buffer=0;
+  b.edge=null;b.dashing=b.bouncing=b.airBrakeUsed=false;
+}
+
 export function stepBody(b, input, camYaw, colliders, dt) {
   const T = TUNING;
   b.landed = b.jumped = b.doubleJumped = b.bounced = b.dashStarted = false;
   b.hitCollider = null;
+  b.longJump=b.caught=false;
+  if(b.edge?.c.disabled)b.edge=null;
+  if(b.edge){
+    const e=b.edge;
+    const f=Math.min(1,(e.age+=dt)/.17),u=f*f*(3-2*f);
+    b.pos.x=e.from.x+(e.x-e.from.x)*u;
+    b.pos.z=e.from.z+(e.z-e.from.z)*u;
+    b.pos.y=e.from.y+(e.y-e.from.y)*Math.sin(f*Math.PI/2);
+    if(input.jumpPressed)b.buffer=T.buffer;
+    if(f===1){
+      b.groundCollider=e.c;b.grounded=b.landed=true;b.edge=null;b.airBrakeUsed=false;b.jumps=0;
+    }
+    return b;
+  }
 
   // Hareket eden zemin bizi taşır.
   if (b.grounded && b.groundCollider?.delta) {
@@ -103,28 +146,49 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   const mag = Math.min(1, Math.hypot(mx, my));
   if (mag > 0.05) b.facing = Math.atan2(wx, wz);
 
-  // Atılma / yuvarlanma (dash)
+  // Tam yönde hız kazan; bırakınca çabuk frenle. Otomatik yürüyüş
+  // ve küçük joystick hareketleri hiçbir zaman koşuyu tetiklemez.
+  const aligned=b.vel.x*wx+b.vel.z*wz;
+  const stride=mag>.87 && aligned>4;
+  if (stride && b.grounded) b.stride=Math.min(1,b.stride+dt/T.strideTime);
+  else if(!stride)b.stride=Math.max(0,b.stride-dt*(aligned<0?6.4:4.8));
+  b.carry=Math.max(0,b.carry-dt);
+  b.boost=b.groundCollider?.runBoost ? .55 : Math.max(0,b.boost-dt);
+  b.rollJump=Math.max(0,b.rollJump-dt);
+  b.chainTime=Math.max(0,b.chainTime-dt);
+  if(!b.chainTime)b.chain=0;
+
+  // Kısa aralıkla atılınca ikinci/üçüncü adım hızlanır. Son anda basılan
+  // tuş saklanır, basılı tutmak otomatik atılmaya dönüşmez.
   b.dashCd = Math.max(0, b.dashCd - dt);
-  if (input.dashPressed && b.dashCd <= 0) {
+  b.dashBuffer = input.dashPressed ? T.rollBuffer : Math.max(0,b.dashBuffer-dt);
+  if (b.dashBuffer>0 && b.dashCd <= 0) {
+    b.dashBuffer=0;
+    b.chain=Math.min(3,b.chain+1);b.chainTime=T.chainTime;
+    b.rollJump=b.grounded ? .30 : 0;
+    b.stride=Math.max(b.stride,.55);
     b.dashTimer = b.grounded ? .28 : .22;
     // Havada bir kez düşüşü yumuşat; yukarı itme veya sınırsız süzülme yok.
     if (!b.grounded && !b.airBrakeUsed && b.vel.y < -1.5) {
       b.vel.y = -1.5;
       b.airBrakeUsed = true;
     }
-    b.dashCd = 0.55;
+    b.dashCd = .52;
     b.dashStarted = true;
     if (b.grounded) { b.vel.y = 4.2; b.grounded = false; }
   }
   if (b.dashTimer > 0) {
     b.dashTimer = Math.max(0, b.dashTimer - dt);
     b.dashing = true;
-    b.vel.x = Math.sin(b.facing) * 15.5;
-    b.vel.z = Math.cos(b.facing) * 15.5;
+    const speed=15.5+(b.chain-1)*.95;
+    b.vel.x = Math.sin(b.facing) * speed;
+    b.vel.z = Math.cos(b.facing) * speed;
   } else {
     b.dashing = false;
     const feel = FEEL[b.surface] || FEEL.asfalt;
-    const tx = wx * T.speed * feel.run, tz = wz * T.speed * feel.run;
+    const gain=1+T.runGain*b.stride*b.stride+.52*(b.carry/T.carryTime)+.23*(b.boost/.55);
+    const v=T.speed*feel.run*gain;
+    const tx=wx*v,tz=wz*v;
     const turning = b.vel.x * wx + b.vel.z * wz < 0;
     const air = mag < .01 ? T.airBrake : T.airAccel * (turning ? 1.22 : 1);
     const a = !b.grounded ? air : mag < .01 ? T.decel * feel.brake :
@@ -139,7 +203,13 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   b.buffer = input.jumpPressed ? T.buffer : Math.max(0, b.buffer - dt);
   b.coyote = b.grounded ? T.coyote : Math.max(0, b.coyote - dt);
   if (b.buffer > 0) {
-    if (b.coyote > 0) {
+    if(b.rollJump>0){
+      // Yerden atıl → zıpla: yatay hızı sıçrayışa aktar, ikinci zıplamayı koru.
+      b.dashTimer=b.rollJump=b.coyote=b.buffer=0;
+      b.grounded=b.dashing=false;b.jumps=1;b.vel.y=11.05;
+      b.vel.x*=.94;b.vel.z*=.94;
+      b.longJump=b.jumped=true;b.carry=T.carryTime;
+    } else if (b.coyote > 0) {
       b.vel.y = T.jumpV; b.jumps = 1; b.coyote = 0; b.buffer = 0; b.grounded = false; b.jumped = true;
     } else if (b.jumps < 2) {
       // İnişe yakın bir basış sonraki sıçramayı hazırlar. Altında boşluk
@@ -167,12 +237,13 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   b.pos.z += b.vel.z * dt;
   for (let pass = 0; pass < 2; pass++) {
     for (const c of colliders) {
-      if (c.solid === false) continue;
+      if (c.solid === false || c.disabled) continue;
       const t = top(c), bt = bottom(c);
       if (t - b.pos.y <= STEP && b.vel.y <= 0.5) continue;      // üstüne çıkabilir
       if (t <= b.pos.y + 0.02) continue;                        // altımızda
       if (bt >= b.pos.y + T.height) continue;                   // üstümüzde
       if (overlapsXZ(c, b.pos.x, b.pos.z, r)) {
+        if (catchEdge(b,c,colliders,wx,wz))return b;
         if (pushOut(c, b.pos, r) && c.smash) b.hitCollider = c;
       }
     }
@@ -198,14 +269,14 @@ export function stepBody(b, input, camYaw, colliders, dt) {
   } else {
     // tavan
     for (const c of colliders) {
-      if (c.solid === false) continue;
+      if (c.solid === false || c.disabled) continue;
       const bt = bottom(c);
       if (bt > feet0 + T.height - 0.05 && bt < b.pos.y + T.height && overlapsXZ(c, b.pos.x, b.pos.z, r * 0.7)) {
         b.pos.y = bt - T.height; b.vel.y = 0; break;
       }
     }
   }
-  if (b.grounded) b.airBrakeUsed = false;
+  if (b.grounded) { b.airBrakeUsed=false; b.rollJump=0; }
   return b;
 }
 
@@ -230,7 +301,7 @@ export function updateMovers(colliders, time) {
 export function rayHit(colliders, ox, oy, oz, dx, dy, dz, maxD) {
   let best = maxD;
   for (const c of colliders) {
-    if (c.camera === false) continue;
+    if (c.camera === false || c.disabled) continue;
     let mn, mx;
     if (c.type === 'box') { mn = c.min; mx = c.max; }
     else { mn = { x: c.x - c.r * 0.8, y: c.y0, z: c.z - c.r * 0.8 }; mx = { x: c.x + c.r * 0.8, y: c.y1, z: c.z + c.r * 0.8 }; }

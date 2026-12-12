@@ -14,7 +14,7 @@ function makeGrid(W){
     for(let i=0;i<COUNT;i++)if(d2(ux(i),uz(i),o.x,o.z)<r*r) grid[i]=1;
   }
   for(const o of W.colliders){
-    if(o.island || o.carSelf || o.solid===false)continue;
+    if(o.disabled || o.island || o.carSelf || o.solid===false)continue;
     const c=o.type==='cyl', top=c?o.y1:o.max.y;
     if(top<.9)continue;
     const floor=top<=1.12;

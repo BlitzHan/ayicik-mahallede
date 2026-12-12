@@ -276,3 +276,7 @@ button{color:var(--murekkep);font-weight:800;touch-action:manipulation}
     body.arabada #eylem{inset:var(--hiza) auto auto var(--orta);translate:-50% 0}
   }
 }
+
+/* Defter turunda görev kaydını silmeden geçici dönüş düğmesine yer aç. */
+#hud:has(#gorev-sayac:not([hidden])) #iskele.kesif-donus{display:flex}
+#hud:has(#iskele.kesif-donus:not([hidden])) #gorev-sayac{display:none}

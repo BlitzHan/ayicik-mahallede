@@ -163,7 +163,7 @@ export function stepCar(car, carInput, stats, colliders, dt) {
   const feet0 = car.pos.y;
   for (let pass = 0; pass < 2; pass++) {
     for (const c of colliders) {
-      if (c.solid === false || c.carSelf === true) continue;
+      if (c.disabled || c.solid === false || c.carSelf === true) continue;
       const t = top(c), bt = bottom(c);
       if (t - car.pos.y <= T.step && car.vy <= 0.5) continue;
       if (t <= car.pos.y + 0.02) continue;

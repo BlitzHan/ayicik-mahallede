@@ -571,7 +571,7 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     air += ((grounded ? 0 : 1) - air) * k(grounded ? 22 : 14);
     airUp += ((grounded ? 0 : (vy > 0 ? 1 : 0.7)) - airUp) * k(16);
     talk += ((s.talking ? 1 : 0) - talk) * k(12);
-    phase += dt * (7 + sm * 7);
+    phase += dt * (7 + sm * 7 + (s.stride||0)*3.7);
     const g = 1 - air, idle = 1 - sm;
 
     // Ezilme / uzama: iniş ezer, zıplama uzatır, havada hıza göre uzar; yay hafif geri tepme verir
@@ -614,7 +614,7 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
       // Gövde: yürürken zıplama, yalpalama, öne eğilme; takla ve atılma (dash)
       const celebHop = celebT > 0 ? Math.abs(Math.sin((1 - celebT / 0.78) * Math.PI * 2)) * 0.45 : 0;
       const flipAngle = flipT > 0 ? (1 - flipT / 0.42) * Math.PI * 2 : 0;
-      lean += ((dashing ? 0.62 : grounded ? sm * 0.13 : 0.05) - lean) * k(12);
+      lean += ((dashing ? 0.62 : grounded ? sm * .13 + (s.stride||0)*.13 : s.soaring ? .38 : .05) - lean) * k(12);
       body.position.y = Math.abs(Math.sin(phase)) * 0.075 * sm * g + celebHop;
       body.rotation.x = lean + flipAngle;
       body.rotation.z = Math.sin(phase) * 0.05 * sm * g + (celebT > 0 ? Math.sin(t * 20) * 0.12 : 0);
@@ -636,6 +636,14 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
       limbs.armL.rotation.z = -up;
       limbs.armR.rotation.z = up + talk * g * (0.3 + Math.sin(t * 5) * 0.15);
 
+      if (s.climbing) {
+        limbs.armL.rotation.x=limbs.armR.rotation.x=-1.6;
+        limbs.armL.rotation.z=-.38;limbs.armR.rotation.z=.38;
+        limbs.legL.rotation.x=-1.12;
+      } else if (s.soaring) {
+        limbs.armL.rotation.z=-1.55;limbs.armR.rotation.z=1.55;
+        limbs.legL.rotation.x=limbs.legR.rotation.x=.63;
+      }
       // Kafa: yürürken hafif sallanma, dururken etrafa bakınma, konuşurken sallanma, havada yukarı bakış
       head.position.y = HEAD_Y + br * 0.006 * idle + Math.abs(Math.sin(phase + 0.5)) * 0.015 * sm * g;
       head.rotation.z = Math.sin(phase + 0.8) * 0.05 * sm + idle * (Math.sin(t * 1.3) * 0.03 + Math.sin(t * 0.47) * 0.02) + talk * Math.sin(t * 9) * 0.07;

@@ -1,5 +1,7 @@
 // Ayıcık Mahallede — çekirdek: başlık ekranı, oyun döngüsü, etkileşimler, ödüller.
 import * as THREE from 'three';
+import { createTrips } from './engine/gezinti.js';
+import { createWind } from './world/ruzgar.js';
 import { createTrail } from './engine/trail.js';
 import { icon, paintControls, timeLabel } from './ui/festival.js';
 import { store, loadBaseContent } from './core/store.js';
@@ -9,7 +11,7 @@ import { speak, stopSpeak, unlockAudio, npcVoice, isSpeaking } from './core/spee
 import { sfx } from './core/sfx.js';
 import { normalizeContent } from './core/content.js';
 import { createInput } from './engine/input.js';
-import { createBody, stepBody, updateMovers, rayHit, groundHeightAt, TUNING } from './engine/physics.js';
+import { createBody, resetMotion, stepBody, updateMovers, rayHit, groundHeightAt, TUNING } from './engine/physics.js';
 import { createCarBody, stepCar } from './engine/carPhysics.js';
 import { stepTrackCar } from './engine/trackPhysics.js';
 import { createBear, collapse, toon } from './world/bear.js';
@@ -34,6 +36,37 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // Aynı yol işaretleri oyuncuyu aile görevine veya iskeleye götürür.
 let pierTarget = null, firstGuide = null;
+let trips, wind, journalOpen=false;
+function pauseForJournal(open){
+  if(open && (!inGame || paused || busy || firstGuide || activeTrack || inCar))return false;
+  journalOpen=paused=open;
+  document.body.classList.toggle('durdu',open);
+  input.reset();clock.getDelta();
+  if(open){endNpcSpeech();stopSpeak()}
+  sfx.pauseWorld(open);
+  return true;
+}
+function travelTo(entry){
+  if(body.fener)backToPier();
+  resetTrail();lastManualCam=time-4;lastProgress=time;manualTimer=0;
+  goal=entry;follow=true;body.pan=null;
+}
+function returnFromTrip(entry){
+  resetTrail();lastProgress=time;body.pan=null;
+  if(!entry)return;
+  // Yalnız giriş noktasına geri dönülür; bitişe hiçbir kestirme yok.
+  body.safe={x:entry.x,z:entry.z,y:W.onPier(entry.x,entry.z)?1.041:GROUND};
+  recover(body);
+  body.facing=entry.yaw+Math.PI;
+  body.pan={yaw:entry.yaw,pitch:.35,left:1.2};
+}
+function stampTrip(route){
+  lastProgress=time;
+  updateHud(false,true);
+  player.triggerCelebrate?.();sfx.play('tada');
+  fx.burst('confetti',body.pos.x,body.pos.y+1.6,body.pos.z);
+  if(route===W.discovery.lookout)body.pan={yaw:-1.04,pitch:.23,left:1.65};
+}
 // Yalnız profil oluşturulduğunda açılır. Başka yöne yürümek de düğme kadar geçerli bir seçim.
 function firstStep(guide=null){
   firstGuide=guide;
@@ -62,6 +95,7 @@ function checkFirstStep(){
 const levels = ['fx-seviye','muzik-seviye','ses-seviye'];
 function startPier(){
   if (paused || busy || inCar || !inGame || activeTrack) return;
+  if(trips.active){trips.end();return}
   if(body.fener){backToPier();return}
   if (pierTarget) { resetTrail(); return; }
   const home=W.onPier(body.pos.x,body.pos.z);
@@ -120,7 +154,8 @@ function saveSafe(actor){
   if(!actor.grounded || !actor.groundCollider)return;
   const floor=actor.groundCollider, {x,y,z}=actor.pos;
   if(actor===body){
-    if(floor.fener){landOnBeacon(floor.fener);return}
+    if(floor.fener){trips.clear();landOnBeacon(floor.fener);return}
+    if(floor.discovery && floor.checkpoint && !floor.path)actor.safe=floor.checkpoint;
     if(body.fener){body.fener=null;body.pan=null;resetTrail()}
   }
   if (actor.safe && Math.hypot(actor.safe.x-x,actor.safe.z-z)<.45)return;
@@ -143,6 +178,7 @@ function recover(actor){
   Object.assign(actor,{grounded:false,groundCollider:null});
   if(actor===carBody) Object.assign(actor,{speed:0,vy:0,steer:0,boostTimer:0,reverseWait:0});
   else {
+    resetMotion(actor);
     Object.assign(actor.vel,{x:0,y:0,z:0});
     Object.assign(actor,{dashTimer:0,buffer:0,bouncing:false,jumps:0,airBrakeUsed:false,pan:null});
   }
@@ -188,6 +224,7 @@ function steerHelp(){
 function startWalk(){
   if(paused||busy||!inGame||activeTrack||inCar)return;
   $('kisa-yol').blur();
+  if(trips.ready){trips.request();return}
   if (body.fener) {backToPier();return}
   if (goal && Math.hypot(goal.x-body.pos.x,goal.z-body.pos.z)<2.25){
     const hit=nearestInteractable();
@@ -209,7 +246,7 @@ function festivalSetup(){
   $('donus').onclick=()=>{resume();activeTrack?leaveTrack():backToTitle()};
   $('bekle').oncancel=e=>{e.preventDefault();if(!finished)resume()};
   addEventListener('keydown', e=>{
-    if(!inGame||busy||e.repeat||e.target.closest?.('input,select,textarea'))return;
+    if(journalOpen||!inGame||busy||e.repeat||e.target.closest?.('input,select,textarea'))return;
     if(e.code==='Escape'||e.code==='KeyP'){
       e.preventDefault();if(paused){if(!finished)resume()}else pauseGame();
     } else if(!paused && e.code==='KeyG')startWalk();
@@ -225,6 +262,7 @@ function resetTrail(){
   $('kisa-yol').hidden=true;
 }
 function goalText(t){
+  if(t.trip)return t.name;
   if(t.beacon)return 'Fener yolu';
   if(t===firstGuide)return 'Önce Anne Ayı’yla konuş';
   if(t.pier)return t.home?'Mahalleye dön':'İskeleye git';
@@ -237,8 +275,10 @@ function goalText(t){
 }
 function hudTick(dt,inp){
   if(firstGuide)checkFirstStep();
+  trips.update(!busy&&!firstGuide&&!activeTrack&&!inCar,dt);
   // Kamera, oyun alanını açarken geri sıçramaz.
-  const zoom=firstGuide ? openingZoom() : 1;
+  const rush=inCar||busy||activeTrack?0:Math.max(body.stride*.45,body.dashing||body.carry>0?1:0);
+  const zoom=firstGuide ? openingZoom() : 1-rush*.052;
   if(camera.zoom!==zoom){
     camera.zoom=Math.abs(camera.zoom-zoom)<.002 ? zoom : zoom+(camera.zoom-zoom)*Math.exp(-dt*6.2);
     camera.updateProjectionMatrix();
@@ -248,15 +288,17 @@ function hudTick(dt,inp){
     oldInput=mode;
     $('tuslar').innerHTML=inCar?
       '<kbd>↑ ↓</kbd> Gaz / fren <kbd>← →</kbd> Dön <kbd>Boşluk</kbd> Turbo <kbd>H</kbd> Korna '+(activeTrack?'<kbd>P</kbd> Mola':'<kbd>X</kbd> İn'):
-      '<kbd>WASD</kbd> Yürü <kbd>Boşluk</kbd> Zıpla <kbd>F</kbd> Atıl <kbd>E</kbd> Konuş <kbd>G</kbd> İzle <kbd>C</kbd> Kamera';
+      '<kbd>WASD</kbd> Yürü <kbd>Boşluk</kbd> Zıpla <kbd>F</kbd> Atıl <kbd>F → Boşluk</kbd> Uzağa zıpla <kbd>E</kbd> Konuş <kbd>G</kbd> İzle <kbd>C</kbd> Kamera';
   }
   $('dash-dugme').classList.toggle('recharge',body.dashCd>0);
   $('araba-boost').classList.toggle('recharge',carBody.boostCd>0);
   const pierButton=$('iskele'), meter=$('surus');
+  pierButton.classList.toggle('kesif-donus',trips.ready&&!inCar&&!activeTrack&&!busy);
   const nearPier=W.regionAt(body.pos.x,body.pos.z)?.id==='mahalle';
-  pierButton.hidden=(!nearPier && !body.fener) || inCar || busy || activeTrack || !!pierTarget;
+  const hidePier=inCar || busy || !!activeTrack || !!pierTarget || (!trips.ready && (!!trips.active || (!nearPier && !body.fener)));
+  if(pierButton.hidden!==hidePier)pierButton.hidden=hidePier;
   if(!pierButton.hidden){
-    const text=body.fener?'İskeleye dön':W.onPier(body.pos.x,body.pos.z)?'Mahalleye dön':'İskeleye git';
+    const text=trips.ready?'Girişe dön':body.fener?'İskeleye dön':W.onPier(body.pos.x,body.pos.z)?'Mahalleye dön':'İskeleye git';
     if(pierButton.lastElementChild.textContent!==text)pierButton.lastElementChild.textContent=text;
   }
   meter.hidden=!inCar || busy || !!activeTrack;
@@ -268,6 +310,18 @@ function hudTick(dt,inp){
   if(inCar||busy||activeTrack){
     if(!$('kisa-yol').hidden || follow)resetTrail();
     return inp;
+  }
+  if(trips.ready){
+    const hint=$('kisa-yol'),{text,ang}=trips.prompt(body,camYaw);
+    hint.hidden=false;
+    if($('rota-metin').textContent!==text){
+      $('rota-metin').textContent=text;
+      hint.setAttribute('aria-label',text);hint.setAttribute('aria-pressed','false');
+    }
+    const arrow=trips.arrived?'✓':'↑';
+    if($('rota-yon').textContent!==arrow)$('rota-yon').textContent=arrow;
+    $('rota-yon').style.transform='rotate('+(trips.arrived?0:ang)+'rad)';
+    return trips.steer(inp,body,camYaw,dt);
   }
   if(body.fener){
     // Izgara yalnız düz yolu bilir. Su üstünde otomatik yürüyüp düşmek yerine
@@ -290,7 +344,7 @@ function hudTick(dt,inp){
     follow=false;
   }
   if(time>=nextGuide||!goal||goal.taken||goal.open||goal.sprite&&!goal.sprite.parent||goal.def&&goal.active&&!goal.active.done){
-    const t=pierTarget || firstGuide || guideTarget();
+    const t=pierTarget || firstGuide || trips.target || guideTarget();
     if(t!==goal && follow && goal?.sprite)follow=false;
     goal=t;nextGuide=time+.45;
   }
@@ -497,6 +551,9 @@ async function startGame(fresh=false) {
   if (!W) {
     W = buildWorld(scene);
     if(softGPU){for(const light of scene.children) if(light.isDirectionalLight) light.shadow.mapSize.set(768,768)}
+    trips=createTrips({W,store,onPause:pauseForJournal,onTravel:travelTo,
+      onReturn:returnFromTrip,onArrive:resetTrail,onStamp:stampTrip});
+    wind=createWind(scene);
     trail=createTrail(scene,W);
     fx = createParticles(scene);
     player = createBear({ renk: prof().renk || '#e53935' });
@@ -528,6 +585,7 @@ async function startGame(fresh=false) {
   input.setMode('walk');
   sfx.setEngine(false);
   body = createBody(W.spawn.x, W.spawn.y, W.spawn.z);
+  trips.sync();trips.render(time,0,body);
   body.facing = Math.PI; player.group.rotation.y = Math.PI;   // kuzeye, kameradan uzağa
   camera.zoom=1;camera.updateProjectionMatrix();
   camYaw=0; camPitch=.297; camDist=6.55;camGround=null;camPull=6.2;
@@ -697,7 +755,7 @@ function guideInfo(t) {
 let guideKey = '', guideSpoke = -99;
 function updateGuide() {
   if (!guide) guide = makeGuide();
-  const idle = !firstGuide && !body.fener && !W.fener.atTurn(body.pos) && time - lastProgress > 15 && !busy && !talkingNpc && !follow;
+  const idle = !trips.active && !firstGuide && !body.fener && !W.fener.atTurn(body.pos) && time - lastProgress > 15 && !busy && !talkingNpc && !follow;
   const t = idle ? guideTarget() : null;
   const dx = t ? t.x - body.pos.x : 0, dz = t ? t.z - body.pos.z : 0, d = Math.hypot(dx, dz);
   guide.visible = !!t && d > 3.5;
@@ -895,7 +953,7 @@ async function completeTask(n, g) {
 // Zemin boş mu: ev, ağaç, taş gibi bir nesnenin içine eşya düşmesin
 function freeSpot(x, z) {
   for (const c of W.colliders) {
-    if (c.island || c.solid === false) continue;
+    if (c.disabled || c.island || c.solid === false) continue;
     const top = c.type === 'cyl' ? c.y1 : c.max.y;
     if (top <= GROUND + 0.05) continue;
     const inside = c.type === 'cyl' ? Math.hypot(x - c.x, z - c.z) < c.r + 0.9
@@ -1156,7 +1214,7 @@ function syncCarCollider() {
 function enterCar() {
   if (!car || !carBody || inCar) return;
   endNpcSpeech();
-  resetTrail();body.fener=null;body.pan=null;inCar = true;
+  resetTrail();trips.clear();resetMotion(body);body.fener=null;body.pan=null;inCar = true;
   carBody.speed = 0;
   carBody.vy = 0;
   carBody.steer = 0;
@@ -1191,7 +1249,7 @@ function exitCar() {
   ];
   const canStand = (x, z, y) => {
     for (const c of W.colliders) {
-      if (c.island || c.solid === false || c.carSelf) continue;
+      if (c.disabled || c.island || c.solid === false || c.carSelf) continue;
       const top = c.type === 'cyl' ? c.y1 : c.max.y;
       if (top <= y + 0.05) continue;
       const rr = TUNING.radius + 0.1;
@@ -1224,7 +1282,7 @@ function exitCar() {
 function summonCarNearPlayer() {
   if (!carBody || !body) return;
   // Terasın üstüne otomobil getirme; düz ve korkuluklu iskeleye park et.
-  if(body.fener){
+  if(body.fener || trips.ready){
     carBody.safe={x:-9,y:W.fener.entry.y,z:27};
     Object.assign(carBody.pos,carBody.safe);
     carBody.speed=0;carBody.vy=0;carBody.yaw=Math.PI/2;
@@ -1396,6 +1454,8 @@ async function openTrackPickerNow() {
 }
 
 function nearestInteractable() {
+  // Parkur girişinde bir komşunun sohbet balonu zıplama yolunu kapatmasın.
+  if(trips.ready)return null;
   const p = body.pos; let best = null, bd = Infinity;
   const consider = (d, item) => { if (d < bd) { bd = d; best = item; } };
   for (const n of npcs) { const d = Math.hypot(p.x - n.x, p.z - n.z); if (d < 2.6) consider(d, { kind: 'npc', n, icon: '💬', label: 'Konuş' }); }
@@ -1667,6 +1727,7 @@ function tick(dt, draw = true) {
   }
 
   updateMovers(W.colliders, time);
+  if(inCar || busy)wind(null);
 
   // Kamera girişi
   if (inp.camDrag) { camYaw -= inp.camDrag * 0.008; lastManualCam = time; }
@@ -1794,10 +1855,13 @@ function tick(dt, draw = true) {
     } else {
       stepBody(body, { move: { x: 0, y: 0 }, jumpPressed: false, jumpHeld: false }, camYaw, W.colliders, dt);
     }
-    if(!busy) saveSafe(body);
+    if(!busy)saveSafe(body);
+    trips.render(time,dt,busy?null:body);
+    if(!busy&&!firstGuide&&!body.fener)trips.observe(body);
     if (body.jumped) sfx.play('jump');
     if (body.doubleJumped) fx.burst('sparkle', body.pos.x, body.pos.y + 0.5, body.pos.z);
-    if (body.dashStarted) { sfx.play('dash'); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
+    if(body.caught||body.longJump)fx.burst('sparkle',body.pos.x,body.pos.y+.55,body.pos.z,6);
+    if (body.dashStarted) { sfx.play('dash',{pitch:1+.09*(body.chain-1)}); fx.burst('dust', body.pos.x, body.pos.y + 0.2, body.pos.z); }
     if (body.landed) { sfx.play('land'); fx.burst('dust', body.pos.x, body.pos.y + 0.05, body.pos.z); }
     if (body.bounced) {
       sfx.play('bounce');
@@ -1821,7 +1885,7 @@ function tick(dt, draw = true) {
     let dr = target - player.group.rotation.y;
     dr = Math.atan2(Math.sin(dr), Math.cos(dr));
     player.group.rotation.y += dr * Math.min(1, dt * 14);
-    player.animate({ speed, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped, doubleJumped: body.doubleJumped, dashing: body.dashing }, dt);
+    player.animate({ speed, stride:body.stride, climbing:!!body.edge, soaring:body.carry>0, grounded: body.grounded, vy: body.vel.y, landed: body.landed, jumped: body.jumped, doubleJumped: body.doubleJumped, dashing: body.dashing }, dt);
     if (body.grounded && speed > 0.1) {
       strideDistance += speed * TUNING.speed * dt;
       if (strideDistance >= 1.8) { sfx.play('step'); strideDistance %= 1.8; }
@@ -1834,6 +1898,7 @@ function tick(dt, draw = true) {
     const hgt = Math.max(0, p.y - gy);
     player.shadow.scale.setScalar(Math.max(0.4, 1 - hgt * 0.12));
     player.shadow.visible = gy > -50;
+    if(!busy)wind(body,gy,time,dt);
   }
 
   // Sadece yön yardımıyla gelince ilk pati hizalanır. Manzaraya bakmak
@@ -1893,6 +1958,7 @@ function tick(dt, draw = true) {
 function groundY(x, z, maxY) {
   let best = -100;
   for (const c of W.colliders) {
+    if(c.disabled)continue;
     const t = c.type === 'cyl' ? c.y1 : c.max.y;
     if (t > maxY || t <= best) continue;
     if (c.type === 'cyl') { if (Math.hypot(x - c.x, z - c.z) < c.r) best = t; }
@@ -2112,6 +2178,7 @@ function animateWorld(dt) {
     n.model.group.visible=nearby; n.model.shadow.visible=nearby;
     if(!nearby)continue;
     n.model.animate({ talking: n.talking, speed: 0, grounded: true }, dt);
+    n.marker.visible=!trips.ready && (!firstGuide || n===firstGuide);
     n.marker.position.y = 2.3 + Math.sin(time * 3 + n.x) * 0.08;
   }
   animateFriends(dt);

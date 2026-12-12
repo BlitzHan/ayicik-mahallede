@@ -6,6 +6,7 @@ import * as P from './props.js';
 import { createSky } from './sky.js';
 import { createWater } from './water.js';
 import { villas,city } from './sariyer.js';
+import {buildDiscovery} from './kesif.js';
 import {buildPier} from './iskele.js';
 import {surfaceMap} from '../engine/surfaces.js';
 import { parkFloor, decorateStreet, skyline } from './festival.js';
@@ -500,6 +501,7 @@ export function buildWorld(scene) {
   }
 
   buildPier(scene,W,{addBox,addCoin});
+  W.discovery=buildDiscovery(scene,W,{addBox,addCyl});
   W.surface=surfaceMap(W);
 
   // Altınlar ve üzerlerindeki yıldızlar, sayıdan bağımsız iki çizim.
@@ -531,7 +533,7 @@ export function buildWorld(scene) {
   decorateStreet(scene,[[h,6,3.5,5,'#b64834'],[h2,4.5,3,4,'#236380']]);
   skyline(scene);villas(scene,[[h,6,3.5,5],[h2,4.5,3,4]],board,ward);city(scene);
   const dynamic = new Set([
-    coinIM,stamp,W.fener.prize,
+    coinIM,stamp,W.fener.prize,...W.discovery.dynamic,
     ...W.stars.map(s => s.mesh), ...W.keys.map(k => k.mesh),
     ...W.chests.map(c => c.mesh), ...W.gates.map(g => g.door.parent), ...W.spinners.map(s => s.obj),
     ...W.flags, ...W.birds.map(b => b.group), ...W.pads.map(p => p.mesh), ...W.photoFrames, boat,
