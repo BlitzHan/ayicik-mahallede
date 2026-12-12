@@ -65,7 +65,7 @@ void main() {
   float edge = 0.35 + 0.55 * pulse;
   float line1 = step(dn, 0.2);
   float line2 = step(edge - 0.26, dn) * step(dn, edge);
-  float foam = max(line1, line2) * step(dn, 0.9);
+  float foam = max(line1, line2) * step(dn, 0.9) * smoothstep(-0.65, -0.15, dn);
   col = mix(col, vec3(1.0), foam);
 
   // seyrek beyaz parıltılar: zamanla kayan hücre ızgarası

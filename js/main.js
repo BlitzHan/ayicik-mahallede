@@ -1,5 +1,7 @@
 // Ayıcık Mahallede — çekirdek: başlık ekranı, oyun döngüsü, etkileşimler, ödüller.
 import * as THREE from 'three';
+import { createTrail } from './engine/trail.js';
+import { icon, paintControls, timeLabel } from './ui/festival.js';
 import { store, loadBaseContent } from './core/store.js';
 import { hasAffordableLocked, nextLockedGift, itemKey } from './core/catalog.js';
 import { hasAffordableCarItem, normalizeCarConfig } from './core/carCatalog.js';
@@ -29,11 +31,143 @@ const sayiSoz = n => cap(SAYI[n] || String(n));
 const pick = a => a[Math.floor(Math.random() * a.length)];
 
 // ---------------- Kurulum ----------------
+
+// Mahalle Şenliği | ortak denetimler
+let paused=false, finished=false, elapsed=0, assist=true, trail, follow=false, goal=null, nextGuide=0;
+let camPull=6.65, camGround=null, manualTimer=0, noticeTimer, oldInput='';
+const coarse=()=>matchMedia('(pointer:coarse)').matches || innerWidth<800;
+function pauseGame(won=false){
+  if(!inGame||busy||paused)return;
+  paused=true;finished=won;follow=false;
+  document.body.classList.add('durdu');input.reset();stopSpeak();sfx.setEngine(false);
+  $('odul').hidden=!won;
+  $('bekle-baslik').textContent=won?'Şampiyonsun!':'Mola';
+  $('devam').hidden=won;$('yeniden').hidden=!won;
+  $('donus').textContent=activeTrack?'Mahalleye dön':'Ana menü';
+  const trackId=activeTrack?.id;
+  if(won && trackId){
+    const old=progress().dereceler||{};
+    const best=old[trackId];
+    if(!best || elapsed<best)store.saveProgress({dereceler:{...old,[trackId]:elapsed}});
+    $('bekle-not').textContent=timeLabel(elapsed)+'  ·  '+(!best||elapsed<best?'Yeni rekor!':'Rekor: '+timeLabel(best))+'  ·  +10 altın';
+  } else $('bekle-not').textContent=activeTrack?activeTrack.def.ad+' · '+timeLabel(elapsed):
+    (currentRegion?.ad||'Mahalle')+' · '+starCount()+' yıldız';
+  $('bekle').showModal();
+  (won?$('yeniden'):$('devam')).focus();
+}
+function resume(){
+  $('bekle').close();paused=finished=false;
+  document.body.classList.remove('durdu');input.reset();clock.getDelta();
+  document.activeElement?.blur();
+}
+function steerHelp(){
+  assist=!assist;
+  $('destek').setAttribute('aria-pressed',String(assist));
+  $('destek').textContent=assist?'Viraj desteği ✓':'Serbest sürüş';
+  $('destek').blur();
+}
+function startWalk(){
+  if(paused||busy||!inGame||activeTrack||inCar)return;
+  if (goal && Math.hypot(goal.x-body.pos.x,goal.z-body.pos.z)<2.25){
+    const hit=nearestInteractable();
+    if(hit&&(hit.n===goal||hit.s===goal)){follow=false;interact(hit);return;}
+  }
+  follow=!follow;nextGuide=0;
+  if(follow){sfx.play('pop');lastProgress=time;manualTimer=0}
+}
+function festivalSetup(){
+  paintControls();
+  $('kisa-yol').onclick=startWalk;
+  $('destek').onclick=steerHelp;
+  $('devam').onclick=resume;
+  $('yeniden').onclick=()=>{const track=activeTrack.id;resume();enterTrack(track)};
+  $('donus').onclick=()=>{resume();activeTrack?leaveTrack():backToTitle()};
+  $('bekle').oncancel=e=>{e.preventDefault();if(!finished)resume()};
+  addEventListener('keydown', e=>{
+    if(!inGame||busy||e.repeat||e.target.closest?.('input,select,textarea'))return;
+    if(e.code==='Escape'||e.code==='KeyP'){
+      e.preventDefault();if(paused){if(!finished)resume()}else pauseGame();
+    } else if(!paused && e.code==='KeyG')startWalk();
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseGame()});
+  for(const b of document.querySelectorAll('#araclar button:not(#ev-dugme),#yildiz-sayac')){
+    b.addEventListener('click',e=>{if(e.detail===0) b.dispatchEvent(new PointerEvent('pointerdown',{cancelable:true}));});
+    if(b.id==='yildiz-sayac')b.addEventListener('keydown',e=>{if(e.code==='Enter'||e.code==='Space'){e.preventDefault();e.stopPropagation();b.click()}});
+  }
+}
+function resetTrail(){
+  goal=null;follow=false;nextGuide=0;trail?.hide();
+  $('kisa-yol').hidden=true;
+}
+function goalText(t){
+  if(t.def)return t.def.ad+(t.active?.done?' · Teslim et':' · Konuş');
+  if(t.sprite)return (t.npc.active?.gorev.hedef.ikon||'')+' '+cap(esyaAd(t.npc.active?.gorev))+' topla';
+  if(t.cube)return 'Bulmacayı çöz';
+  if(t.lid)return cap(regionById(t.region).anahtarAd)+' sandık';
+  if(t.door)return 'Köprü · '+t.need+' yıldız';
+  return cap(regionById(t.region).anahtarAd)+' anahtar';
+}
+function hudTick(dt,inp){
+  const mode=activeTrack?'track':inCar?'car':'walk';
+  if(oldInput!==mode){
+    oldInput=mode;
+    $('tuslar').innerHTML=inCar?
+      '<kbd>↑ ↓</kbd> Gaz / fren <kbd>← →</kbd> Dön <kbd>Boşluk</kbd> Turbo <kbd>H</kbd> Korna '+(activeTrack?'<kbd>P</kbd> Mola':'<kbd>X</kbd> İn'):
+      '<kbd>WASD</kbd> Yürü <kbd>Boşluk</kbd> Zıpla <kbd>F</kbd> Atıl <kbd>E</kbd> Konuş <kbd>G</kbd> İzle <kbd>C</kbd> Kamera';
+  }
+  $('dash-dugme').classList.toggle('recharge',body.dashCd>0);
+  $('araba-boost').classList.toggle('recharge',carBody.boostCd>0);
+  if(inCar||busy||activeTrack){
+    if(!$('kisa-yol').hidden || follow)resetTrail();
+    return inp;
+  }
+  if(inp.move.x||inp.move.y||inp.dashPressed||inp.jumpPressed||inp.actionPressed)follow=false;
+  if(time>=nextGuide||!goal||goal.taken||goal.open||goal.sprite&&!goal.sprite.parent||goal.def&&goal.active&&!goal.active.done){
+    const t=guideTarget();
+    if(t!==goal && follow && goal?.sprite)follow=false;
+    goal=t;nextGuide=time+.45;
+  }
+  const hint=$('kisa-yol');
+  hint.hidden=!goal;
+  const nav=trail.navigate(body.pos,goal,carBody.pos,camYaw,dt,follow);
+  if(!nav){follow=false;return inp}
+  if(nav.reached||!nav.canWalk)follow=false;
+  const text=follow?'Dur':goalText(goal);
+  if($('rota-metin').textContent!==text)$('rota-metin').textContent=text;
+  hint.setAttribute('aria-pressed',String(follow));
+  hint.setAttribute('aria-label',follow?'Dur':text+' · Pati izlerini takip et');
+  $('rota-yon').style.transform='rotate('+(nav.reached?0:nav.ang)+'rad)';
+  $('rota-yon').textContent=nav.reached?'✓':'↑';
+  if(!follow)return inp;
+  manualTimer+=dt;
+  if(manualTimer>26){follow=false;return inp}
+  return {...inp,move:{x:Math.sin(nav.ang)*.68,y:Math.cos(nav.ang)*.68}};
+}
+function raceClock(u){
+  const label=timeLabel(elapsed);
+  if($('sure').textContent!==label)$('sure').textContent=label;
+  $('serit').firstElementChild.style.transform='scaleX('+((lapState.lap-1+(lapState.cp===0&&u>.85?0:u))/lapState.total)+')';
+}
+function announceCoins(n){
+  const el=$('kazanc');el.textContent='+'+n+(coinCombo>1?'  ×'+(coinCombo+1):'');
+  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>{el.textContent=''},820);
+}
+
+
 const canvas = $('sahne');
+function webglError() {
+  const box=$('yukleniyor')||$('hazirlik');box.hidden=false;
+  box.textContent='Bu oyun için WebGL 2 gerekiyor. Güncel Chrome, Edge, Firefox veya Safari ile açmayı dene.';
+  box.style.cssText='font-size:20px;padding:30px;text-align:center;display:grid';
+}
+canvas.addEventListener('webglcontextcreationerror',webglError);
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: devicePixelRatio < 2, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+const softGPU = (()=>{const gl=renderer.getContext(), ext=gl.getExtension('WEBGL_debug_renderer_info');return !!ext && /swiftshader|llvmpipe/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));})();
+const targetPixelRatio = Math.min(devicePixelRatio,1.6,Math.sqrt(2100000/(innerWidth*innerHeight)));
+renderer.setPixelRatio(softGPU ? Math.min(1,targetPixelRatio) : targetPixelRatio);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = !softGPU;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 // Karakterler gölge düşürür; dış hat (outline) ağları düşürmez
 const castShadows = obj => obj.traverse(o => { if (o.isMesh && !o.userData.outline) { o.castShadow = true; o.receiveShadow = true; } });
@@ -44,7 +178,7 @@ function resize() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = w < h ? 75 : 58;            // dik ekranda daha geniş görüş
+  camera.fov = w < h ? 69 : 56;            // dik ekranda daha geniş görüş
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
@@ -126,11 +260,10 @@ function setupFirstRun() {
   });
   $('ilk-kurulum').querySelector('form').onsubmit = e => {
     e.preventDefault();
-    const ad = $('ilk-ad').value.trim();
-    if (!ad) { $('ilk-ad').focus(); return; }
+    const ad = $('ilk-ad').value.trim() || 'Ayıcık';
     const p = store.addProfile({ ad, renk, foto: null });
     store.setActive(p?.id ?? store.profiles().at(-1)?.id);
-    renderProfiles();
+    renderProfiles(); startGame();
   };
 }
 
@@ -170,15 +303,17 @@ function unlockAll() {
 // ---------------- Oyuna giriş ----------------
 async function startGame() {
   unlockAll();
-  if (!prof()) return;
+  if (!prof() || inGame || !$('hazirlik').hidden) return;
+  $('hazirlik').hidden=false;
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   $('baslik').hidden = true;
   $('hud').hidden = false; $('kontroller').hidden = false;
   document.body.classList.add('oyunda');
-  // Beklemeden dene: bazı tarayıcılarda bu sözler hiç sonuçlanmıyor.
-  try { document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); } catch (_) {}
-
+  // Ekran yönünü ve tam ekranı zorlamadan, tarayıcı çubuklarıyla da oyna.
   if (!W) {
     W = buildWorld(scene);
+    if(softGPU){for(const light of scene.children) if(light.isDirectionalLight) light.shadow.mapSize.set(768,768)}
+    trail=createTrail(scene,W);
     fx = createParticles(scene);
     player = createBear({ renk: prof().renk || '#e53935' });
     castShadows(player.group);
@@ -209,7 +344,8 @@ async function startGame() {
   sfx.setEngine(false);
   body = createBody(W.spawn.x, W.spawn.y, W.spawn.z);
   body.facing = Math.PI; player.group.rotation.y = Math.PI;   // kuzeye, kameradan uzağa
-  camYaw = 0;
+  camYaw=0; camPitch=.297; camDist=6.55;camGround=null;camPull=6.2;
+  resetTrail();
   carriedKey = null;
   currentRegion = null;
   guideKey = '';
@@ -226,10 +362,11 @@ async function startGame() {
   inGame = true;
   import('./puzzles/index.js').catch(() => {});
   try { renderer.compile(scene, camera); } catch (_) {}
-  prebuildFriends();
+  if(!softGPU)prebuildFriends();
+  tick(1/60); $('hazirlik').hidden=true;
   const sessionBody = body;
   await speak(`Hoş geldin ${childName()}!`, { key: [`hosgeldin:${prof().id}`, 'hosgeldin'], alt: 'Hoş geldin!' });
-  if (inGame && body === sessionBody && !progress().ogretici) tutorial();
+  if (inGame && !busy && !paused && !inCar && !talkingNpc && body === sessionBody && !progress().ogretici) tutorial();
 }
 
 // İlk oyunda gösterimli anlatım: el animasyonu joystick'i, sonra zıplama düğmesini gösterir.
@@ -238,14 +375,14 @@ async function tutorial() {
   hand.className = 'ogretici-el joy'; hand.textContent = '👆';
   document.body.appendChild(hand);
   const sessionBody = body;
-  const ended = () => !inGame || sessionBody !== body;
+  const ended = () => !inGame || busy || inCar || paused || talkingNpc || follow || sessionBody !== body;
   const startPos = { ...body.pos };
-  speak('Parmağını burada kaydır. Ayıcık yürüsün!');
+  speak(coarse()?'Parmağını burada kaydır. Ayıcık yürüsün!':'Ok tuşlarıyla yürü. Pati izlerini takip et!');
   await waitUntil(() => ended() || Math.hypot(body.pos.x - startPos.x, body.pos.z - startPos.z) > 3, 20000);
   if (ended()) { hand.remove(); return; }
   hand.className = 'ogretici-el zipla';
   let jumped = false; const watch = setInterval(() => { if (body?.jumped || !body?.grounded) jumped = true; }, 30);
-  speak('Şimdi sarı düğmeye bas. Hop, zıpla!');
+  speak(coarse()?'Şimdi sarı düğmeye bas. Hop, zıpla!':'Boşluk tuşuyla zıpla!');
   await waitUntil(() => ended() || jumped, 20000);
   clearInterval(watch); hand.remove();
   if (ended()) return;
@@ -259,6 +396,8 @@ function waitUntil(fn, max) {
 
 function backToTitle() {
   if (activeTrack) leaveTrack();
+  resetTrail();
+  document.querySelectorAll('.bolge-adi,.yildiz-patlama,.ogretici-el').forEach(el=>el.remove());
   inGame = false; busy = false; inCar = false; garageOpen = false;
   input.setMode('walk');
   sfx.setEngine(false);
@@ -283,7 +422,10 @@ function applyProgress() {
     const done = !!pr.yildiz?.[`${k.region}-sandik`];
     k.taken = done; k.mesh.visible = !done;
   }
-  for (const c of W.coins) c.taken = false;
+  for (const c of W.coins) { c.taken = false;Object.assign(c,c.origin); }
+  for(const k of W.keys) k.mesh.position.set(k.x,k.y+.8,k.z);
+  for(const f of friends){f.m.group.visible=false;f.m.shadow.visible=false}
+  friends=[];
   for (const sc of W.smashCrates || []) {
     sc.broken = false; sc.mesh.visible = true;
     sc.collider.min.y = sc.y; sc.collider.max.y = sc.y + 1.15;
@@ -309,7 +451,7 @@ async function yardimSoyle() {
   const t = guideTarget();
   if (!t) { await yildizSoyle(false); return; }
   // Yardım istendiğinde aynı hedefi hem göster hem seslendir.
-  lastProgress = time - 13;
+  lastProgress = time - 16;
   const info = guideInfo(t);
   guideKey = info.key;
   guideSpoke = time;
@@ -333,7 +475,7 @@ function guideTarget() {
   const near = list => { let b = null, bd = Infinity; for (const t of list) { const d = Math.hypot(p.x - t.x, p.z - t.z); if (d < bd) { bd = d; b = t; } } return b; };
   if (carriedKey) { const c = W.chests.find(c => c.region === carriedKey.region && !c.open); if (c) return c; }
   const done = npcs.filter(n => n.active?.done); if (done.length) return near(done);
-  if (collectibles.length) return near(collectibles);
+  if (collectibles.length) return follow && collectibles.includes(goal) ? goal : near(collectibles);
   const pr = progress();
   const lists = [
     npcs.filter(n => ok.has(n.region) && npcHasWork(n)),
@@ -363,7 +505,7 @@ function guideInfo(t) {
 let guideKey = '', guideSpoke = -99;
 function updateGuide() {
   if (!guide) guide = makeGuide();
-  const idle = time - lastProgress > 15 && !busy && !talkingNpc;
+  const idle = time - lastProgress > 15 && !busy && !talkingNpc && !follow;
   const t = idle ? guideTarget() : null;
   const dx = t ? t.x - body.pos.x : 0, dz = t ? t.z - body.pos.z : 0, d = Math.hypot(dx, dz);
   guide.visible = !!t && d > 3.5;
@@ -395,6 +537,10 @@ function updateGates(silent = false) {
     g.sign.material.map.dispose?.();
     const fresh = makeSignTexture(`⭐ ${Math.min(n, g.need)}/${g.need}`);
     g.sign.material.map = fresh; g.sign.material.needsUpdate = true;
+    if (silent && n < g.need) {
+      g.open=false; g.door.position.y=0;g.sign.visible=true;
+      g.collider.min.y=GROUND-4;g.collider.max.y=GROUND+14;
+    }
     if (!g.open && n >= g.need) {
       g.open = true;
       g.collider.min.y = -50; g.collider.max.y = -49;
@@ -445,7 +591,7 @@ function setupNpcs() {
       model.shadow.position.set(x, GROUND + 0.02, z);
       castShadows(model.group);
       scene.add(model.group); scene.add(model.shadow);
-      const marker = emojiSprite('💬', 0.8); marker.position.set(0, 2.3, 0); model.group.add(marker);
+      const marker = emojiSprite('💬', 0.70,'#fffae8'); marker.position.set(0, 2.3, 0); model.group.add(marker);
       const gorevler = content.gorevler.filter(g => g.npc === def.id);
       const ana = gorevler.find(g => g.ana) || null;
       npcs.push({ def, model, x, z, region: r.id, marker, gorevler, ana, line: 0, active: null, talking: false });
@@ -469,7 +615,7 @@ function refreshMarkers() {
   for (const n of npcs) {
     const want = n.active?.done ? '⭐' : n.active ? n.active.gorev.hedef.ikon : npcHasWork(n) ? '❗' : '💬';
     if (n.marker.userData.e !== want) {
-      n.marker.material.map = emojiTexture(want); n.marker.material.needsUpdate = true; n.marker.userData.e = want;
+      n.marker.material.map = emojiTexture(want,128,'#fffae8'); n.marker.material.needsUpdate = true; n.marker.userData.e = want;
     }
   }
 }
@@ -536,7 +682,7 @@ async function startTask(n, g) {
     spawnCollectibles(n, g.hedef.ikon, need);
     showTask(n);
     sfx.play('pop');
-    npcSay(n, g.anlatim, { key: 'gorev:' + g.id, recordingOnly: true });
+    npcSay(n, g.anlatim, { key: 'gorev:' + g.id });
     return;
   }
   // Bulmaca görevi
@@ -575,9 +721,9 @@ function spawnCollectibles(n, ikon, count) {
     do {
       const a = Math.random() * Math.PI * 2, d = 4 + Math.random() * 6;
       x = n.x + Math.cos(a) * d; z = n.z + Math.sin(a) * d; tries++;
-    } while ((Math.hypot(x - r.x, z - r.z) > r.r - 2 || !freeSpot(x, z)) && tries < 60);
+    } while ((Math.hypot(x - r.x, z - r.z) > r.r - 2 || !freeSpot(x, z) || collectibles.some(it=>Math.hypot(x-it.x,z-it.z)<2.1)) && tries < 60);
     if (tries >= 60) { x = n.x + 2; z = n.z + 2; }
-    const s = emojiSprite(ikon, 1.1);
+    const s = emojiSprite(ikon, 1.16, '#fffad5');
     s.position.set(x, GROUND + 0.9, z);
     scene.add(s);
     collectibles.push({ sprite: s, npc: n, x, z, phase: Math.random() * 6 });
@@ -714,6 +860,7 @@ function playComboCoin() {
 }
 
 function addCoins(n) {
+  announceCoins(n);
   const pr = progress();
   const altin = (pr.altin || 0) + n;
   store.saveProgress({ altin });
@@ -736,7 +883,7 @@ function syncMuteBtn() {
   const b = $('ses-dugme');
   if (!b) return;
   const m = sfx.isMuted();
-  b.textContent = m ? '🔇' : '🔊';
+  b.innerHTML = icon(m ? 'mute' : 'volume');
   b.setAttribute('aria-pressed', String(m));
 }
 // Köy dostları: her yıldız mahalleye yeni bir küçük dost getirir, ev çevresinde dolaşır.
@@ -817,7 +964,7 @@ function syncCarCollider() {
 function enterCar() {
   if (!car || !carBody || inCar) return;
   endNpcSpeech();
-  inCar = true;
+  resetTrail();inCar = true;
   carBody.speed = 0;
   carBody.vy = 0;
   carBody.steer = 0;
@@ -939,6 +1086,8 @@ function enterTrack(trackId) {
     activeTrack.dispose();
   }
 
+  resetTrail();elapsed=0;
+  $('pist-hud').hidden=false;raceClock(0);
   activeTrack = buildTrack(trackId);
   activeTrack.scene.add(car.group);
   activeTrack.scene.add(car.shadow);
@@ -991,7 +1140,8 @@ function leaveTrack() {
   sfx.setEngine(false);
   activeTrack.dispose();
   activeTrack = null;
-
+  $('pist-hud').hidden=true;
+  camGround=null;
   scene.add(car.group);
   scene.add(car.shadow);
   scene.add(player.group);
@@ -1064,7 +1214,7 @@ function nearestInteractable() {
 }
 
 async function openWardrobeNow() {
-  if (!inGame || busy) return;
+  if (!inGame || busy || activeTrack) return;
   if (inCar) exitCar();
   endNpcSpeech();
   stopSpeak();
@@ -1145,7 +1295,7 @@ async function openGarageNow() {
 async function interact(it) {
   endNpcSpeech();
   stopSpeak();
-  input.showAction(null); lastProgress = time;
+  resetTrail();input.showAction(null); lastProgress = time;
   if (it.kind === 'npc') await talkTo(it.n);
   else if (it.kind === 'stone') await useStone(it.s);
   else if (it.kind === 'wardrobe') await openWardrobeNow();
@@ -1160,10 +1310,11 @@ function frame() {
 }
 
 function tick(dt, draw = true) {
+  if (!inGame || !W || paused) return;
+  if(softGPU && draw) renderer.shadowMap.needsUpdate=true;
   time += dt;
-  if (!inGame || !W) return;
-
-  const inp = input.poll();
+  const inp = hudTick(dt,input.poll(dt));
+  inp.car.assist=assist;
 
   // ---------------- PİST MODU ----------------
   if (activeTrack && car && carBody) {
@@ -1175,6 +1326,7 @@ function tick(dt, draw = true) {
     let proj = null;
     if (!busy) {
       proj = stepTrackCar(carBody, inp.car, stats, activeTrack, dt);
+      elapsed+=dt;raceClock(proj.u);
       if (inp.car.hornPressed) {
         sfx.play('carHorn');
         car.triggerBounce();
@@ -1239,15 +1391,7 @@ function tick(dt, draw = true) {
           sfx.play('star');
           addCoins(10);
           activeTrack.fx.burst('confetti', carBody.pos.x, carBody.pos.y + 2.0, carBody.pos.z, 60);
-          const trophy = document.createElement('div');
-          trophy.className = 'yildiz-patlama';
-          trophy.textContent = '🏆';
-          document.body.appendChild(trophy);
-          setTimeout(() => trophy.remove(), 2300);
-          speak('Harika! Yarışı bitirdin! Şampiyonsun!');
-          lapState.lap = 1;
-          updateLapHud();
-          activeTrack.resetItems();
+          pauseGame(true);speak('Harika! Yarışı bitirdin! Şampiyonsun!');input.endFrame();return;
         }
       }
 
@@ -1482,7 +1626,7 @@ function tick(dt, draw = true) {
 
     // Gölge zemine
     const gy = groundY(p.x, p.z, p.y + 0.1);
-    player.shadow.position.set(p.x, gy + 0.03, p.z);
+    player.shadow.position.set(p.x, gy + 0.072, p.z);
     W.updateSun(p.x, p.y, p.z);
     const hgt = Math.max(0, p.y - gy);
     player.shadow.scale.setScalar(Math.max(0.4, 1 - hgt * 0.12));
@@ -1493,20 +1637,24 @@ function tick(dt, draw = true) {
   if (inCar && carBody && !busy && time - lastManualCam > 2.5 && Math.abs(carBody.speed) > 0.3) {
     let dy = carBody.yaw + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     camYaw += dy * Math.min(1, dt * 3.8);
-  } else if (!inCar && time - lastManualCam > 3 && speed > 0.2 && Math.abs(inp.move.y) > 0.2) {
+  } else if (!inCar && !busy && follow && time - lastManualCam > 1.5 && speed > 0.2) {
     let dy = body.facing + Math.PI - camYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    camYaw += dy * Math.min(1, dt * 0.8 * speed);
+    camYaw += dy * Math.min(1, dt * 2.1 * speed);
   }
+  if(camGround===null || busy || inCar || Math.abs(camGround-body.pos.y)>3)camGround=body.pos.y;
+  else camGround+=(body.pos.y-camGround)*(1-Math.exp(-dt*(body.grounded?10:5)));
   // Kamera konumu + duvar kontrolü
   const camTarget = garageOpen && carBody
     ? tmpV.set(carBody.pos.x, carBody.pos.y + 0.85, carBody.pos.z)
     : inCar && carBody
       ? tmpV.set(carBody.pos.x, carBody.pos.y + 1.35, carBody.pos.z)
-      : tmpV.set(body.pos.x, body.pos.y + 1.4, body.pos.z);
+      : tmpV.set(body.pos.x, camGround + (busy?1.4:1.64), body.pos.z);
   const effCamDist = !busy && inCar ? 8.5 : camDist;
   const dirX = Math.sin(camYaw) * Math.cos(camPitch), dirY = Math.sin(camPitch), dirZ = Math.cos(camYaw) * Math.cos(camPitch);
   const hit = rayHit(W.camRay, camTarget.x, camTarget.y, camTarget.z, dirX, dirY, dirZ, effCamDist);
-  const d = Math.max(0.7, hit - 0.35);
+  const ceiling=Math.max(0.84,hit-.35);
+  camPull=busy ? ceiling : Math.min(ceiling,camPull+(ceiling-camPull)*(1-Math.exp(-dt*5)));
+  const d=camPull;
   const lift = d < 2.2 ? (2.2 - d) * 0.45 : 0;
   camera.position.set(camTarget.x + dirX * d, Math.max(0.6, camTarget.y + dirY * d + lift), camTarget.z + dirZ * d);
   camera.lookAt(camTarget.x, camTarget.y + 0.2, camTarget.z);
@@ -1591,7 +1739,7 @@ function gameplay(dt) {
   }
   // Anahtarlar
   for (const k of W.keys) {
-    if (k.taken) continue;
+    if (k.taken || carriedKey) continue;
     if (Math.hypot(p.x - k.x, p.z - k.z) < 1.3 && Math.abs(p.y - k.y) < 1.8) {
       k.taken = true; carriedKey = k; sfx.play('pop'); lastProgress = time;
       const r = regionById(k.region);
@@ -1624,6 +1772,7 @@ function gameplay(dt) {
   for (let i = collectibles.length - 1; i >= 0; i--) {
     const it = collectibles[i];
     if (Math.hypot(p.x - it.x, p.z - it.z) < 1.2 && p.y < GROUND + 2.5) {
+      if(goal===it){follow=false;nextGuide=0}
       scene.remove(it.sprite); collectibles.splice(i, 1);
       fx.burst('sparkle', it.x, GROUND + 0.9, it.z);
       const a = it.npc.active;
@@ -1632,7 +1781,7 @@ function gameplay(dt) {
       sfx.play('pop');
       if (a.got >= a.need) {
         a.done = true; refreshMarkers();
-        lastProgress = time - 13;
+        lastProgress = time - 16;
         sfx.play('yes');
       }
       showTask(it.npc);
@@ -1697,7 +1846,7 @@ function gameplay(dt) {
 const cap = s => s ? s.charAt(0).toLocaleUpperCase('tr') + s.slice(1) : s;
 
 function animateWorld(dt) {
-  W.updateCoins(time);
+  W.fly(time);W.updateCoins(time);
   for (const s of W.stars) if (!s.taken) { s.mesh.rotation.y += dt * 2; s.mesh.position.y = s.y + Math.sin(time * 2 + s.x) * 0.15; }
   for (const k of W.keys) if (!k.taken) { k.mesh.rotation.y += dt * 2; }
   for (const sp of W.spinners) {
@@ -1757,11 +1906,11 @@ async function boot() {
   try { await store.init(); } catch (err) { console.error('Kayıt açılamadı', err); }
   try { await loadBaseContent(); } catch (err) { console.warn('İçerik yüklenemedi', err); }
   content = normalizeContent(store.content());
-  setupFirstRun();
+  festivalSetup();setupFirstRun();
   setupGear();
   renderProfiles();
   $('oyna').onclick = startGame;
-  $('ev-dugme').onclick = backToTitle;
+  $('ev-dugme').onclick = () => pauseGame();
   $('gardrop-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
   $('garaj-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openGarageNow(); });
   $('pist-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openTrackPickerNow(); });
@@ -1789,7 +1938,7 @@ async function boot() {
 boot();
 
 // Hata ayıklama için
-window.__oyun = { get W() { return W; }, get body() { return body; }, get car() { return car; }, get carBody() { return carBody; }, get inCar() { return inCar; }, get activeTrack() { return activeTrack; }, enterCar, exitCar, openGarageNow, enterTrack, leaveTrack, openTrackPickerNow, store, get npcs() { return npcs; }, awardStar, renderer, scene, get fx() { return fx; },
+window.__oyun = { get W() { return W; },get trailGoal(){return goal},get following(){return follow},get paused(){return paused},get lap(){return {...lapState}},get elapsed(){return elapsed}, get body() { return body; }, get car() { return car; }, get carBody() { return carBody; }, get inCar() { return inCar; }, get activeTrack() { return activeTrack; }, enterCar, exitCar, openGarageNow, enterTrack, leaveTrack, openTrackPickerNow, store, get npcs() { return npcs; }, awardStar, renderer, scene, get fx() { return fx; },
   // Pencere arka plandayken test için oyunu elle ilerlet (saniye)
-  step(sec = 1) { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, false); renderer.render(scene, camera); },
+  step(sec = 1) { for (let t = 0; t < sec; t += 1 / 30) tick(1 / 30, false); renderer.render(activeTrack?.scene||scene, camera); },
 };

@@ -29,7 +29,7 @@ const SKY_FRAG = /* glsl */`
   void main() {
     vec3 d = normalize(vDir);
     // Ufuktan tepeye yumuşak geçiş; ufkun altı ufuk rengi kalır
-    float t = smoothstep(0.0, 0.7, d.y);
+    float t = smoothstep(-0.12, 0.41, d.y);
     vec3 col = mix(uHorizon, uTop, t);
     // Güneş: geniş sarımsı parıltı + sıkı hale + küçük disk
     float s = max(dot(d, uSunDir), 0.0);
@@ -128,13 +128,13 @@ export function createSky(scene, {
     fog: false,
   });
 
-  const COUNT = 12;
+  const COUNT = 18;
   const clouds = [];
   for (let i = 0; i < COUNT; i++) {
     const mesh = new THREE.Mesh(buildCloudGeometry(base, rand), cloudMat);
     const a = (i / COUNT) * Math.PI * 2 + (rand() - 0.5) * 0.4;
     const r = 60 + rand() * 50; // 60-110
-    mesh.position.set(20 + Math.cos(a) * r, 25 + rand() * 20, -20 + Math.sin(a) * r);
+    mesh.position.set(20 + Math.cos(a) * r, 13 + rand() * 14, -20 + Math.sin(a) * r);
     mesh.rotation.y = (rand() - 0.5) * 0.8;
     mesh.scale.setScalar(2.8 + rand() * 1.6);
     scene.add(mesh);

@@ -8,12 +8,12 @@ const STEP = 0.45;        // bu kadar yükseklik basamak sayılır, duvar değil
 // hız 9, zıplama kuvveti 10.355, yerçekimi 25, coyote 0.15, tampon 0.15. Hız 4-5 yaş için düşürüldü.
 export const TUNING = {
   speed: 8.0,             // m/s (4-5 yaş için akıcı)
-  accel: 32, decel: 26, airAccel: 15,
+  accel: 40, decel: 48, airAccel: 21,
   gravity: -25,           // SBA: 25
   jumpV: 10.36,           // SBA: 10.355 → ~2.14 m
   doubleJumpV: 9.6,
-  coyote: 0.15,           // kenardan düştükten sonra zıplama hoşgörüsü
-  buffer: 0.15,           // yere değmeden önce basılan zıplama
+  coyote: 0.18,           // kenardan düştükten sonra zıplama hoşgörüsü
+  buffer: 0.18,           // yere değmeden önce basılan zıplama
   fallMax: -22,
   radius: 0.42, height: 1.3,
 };

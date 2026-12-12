@@ -41,13 +41,14 @@ export function createInput() {
   const hornBtn = document.getElementById('korna');
   const exitBtn = document.getElementById('araba-in');
 
-  const RADIUS = 55;
+  let RADIUS = 55;
   let joyId = null, joyCx = 0, joyCy = 0;
 
   function setKnob(dx, dy) { knob.style.transform = `translate(${dx}px, ${dy}px)`; }
 
   area.addEventListener('pointerdown', e => {
     if (joyId !== null) return;
+    RADIUS=Math.max(36,Math.min(55,joy.clientWidth*.42));
     joyId = e.pointerId;
     area.setPointerCapture(e.pointerId);
     joyCx = e.clientX; joyCy = e.clientY;
@@ -81,7 +82,7 @@ export function createInput() {
     if (!steerWheel) return;
     const rect = steerWheel.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
-    const rad = Math.max(40, (rect.width / 2) * 0.85);
+    const rad = Math.max(36, steerWheel.clientWidth * 0.42);
     let s = Math.max(-1, Math.min(1, (clientX - cx) / rad));
     if (Math.abs(s) < 0.08) s = 0;
     touchSteer = s;
@@ -109,11 +110,12 @@ export function createInput() {
 
   function bindButton(btn, onDown, onUp) {
     if (!btn) return;
-    btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); btn.classList.add('basili'); onDown(); });
+    btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); btn.setPointerCapture(e.pointerId); btn.classList.add('basili'); onDown(); });
     const up = () => { btn.classList.remove('basili'); onUp?.(); };
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
-    btn.addEventListener('pointerleave', up);
+    btn.addEventListener('lostpointercapture', up);
+    btn.addEventListener('click', e=>{if(e.detail===0){onDown();onUp?.();}});
   }
   bindButton(jumpBtn, () => { state.jumpPressed = true; state.jumpHeld = true; }, () => { state.jumpHeld = false; });
   bindButton(dashBtn, () => { state.dashPressed = true; });
@@ -148,7 +150,11 @@ export function createInput() {
   // Klavye (bilgisayarda deneme için).
   const keys = new Set();
   addEventListener('keydown', e => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (!document.body.classList.contains('oyunda') || document.body.classList.contains('durdu') ||
+        document.querySelector('#overlay:not(:empty)') || e.target.closest?.('input,textarea,select,[contenteditable]')) return;
+    if (e.target.closest?.('button') && (e.code==='Enter'||e.code==='Space') && e.target.matches(':focus-visible')) return;
+    if (e.code.startsWith('Arrow') || e.code==='Space' || e.code==='Enter') e.preventDefault();
+    if (e.code==='KeyC') state.recenter=true;
     if (e.repeat) return;
     keys.add(e.code);
     if (mode === 'car') {
@@ -171,9 +177,10 @@ export function createInput() {
     keys.delete(e.code);
     if (e.code === 'Space') state.jumpHeld = false;
   });
-  addEventListener('blur', () => { keys.clear(); state.jumpHeld = false; touchGas = false; touchBrake = false; touchSteer = 0; });
+  addEventListener('blur', reset);
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden)reset() });
 
-  function poll() {
+  function poll(dt = 1/60) {
     const kx = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     const ky = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
 
@@ -182,8 +189,8 @@ export function createInput() {
         const l = Math.hypot(kx, ky) || 1;
         state.move.x = kx / l; state.move.y = ky / l;
       }
-      if (keys.has('KeyQ')) state.camDrag -= 6;
-      if (keys.has('KeyR')) state.camDrag += 6;
+      if (keys.has('KeyQ')) state.camDrag -= 360 * dt;
+      if (keys.has('KeyR')) state.camDrag += 360 * dt;
     } else if (joyId === null) {
       state.move.x = state.move.y = 0;
     }
@@ -210,7 +217,11 @@ export function createInput() {
 
   function showAction(icon, label) {
     if (icon) {
-      actBtn.textContent = icon;
+      if (actBtn.dataset.icon !== icon) {
+        actBtn.dataset.icon = icon;
+        actBtn.querySelector('span').textContent = icon;
+        actBtn.querySelector('small').textContent = label;
+      }
       actBtn.setAttribute('aria-label', label || 'Etkileşim');
       actBtn.hidden = false;
     } else actBtn.hidden = true;
@@ -226,7 +237,8 @@ export function createInput() {
     if (steerWheel) steerWheel.style.transform = '';
     gasBtn?.classList.remove('basili');
     brakeBtn?.classList.remove('basili');
-    keys.clear();
+    keys.clear(); camId=null; lastTap=0; endFrame();
+    document.querySelectorAll('#kontroller .basili').forEach(el=>el.classList.remove('basili'));
   }
 
   function setMode(nextMode) {

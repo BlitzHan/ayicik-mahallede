@@ -9,7 +9,7 @@ const gradient = (() => {
   const x = c.getContext('2d');
   ['#808080', '#a6a6a6', '#cbcbcb', '#ebebeb', '#ffffff'].forEach((col, i) => { x.fillStyle = col; x.fillRect(i, 0, 1, 1); });
   const t = new THREE.CanvasTexture(c);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 })();
@@ -34,7 +34,7 @@ const SMILE = new THREE.TorusGeometry(0.075, 0.012, 6, 16, Math.PI);   // gülü
 const SCARF = new THREE.TorusGeometry(0.31, 0.075, 8, 24);
 
 // Ortak malzemeler
-const OUTLINE = new THREE.MeshBasicMaterial({ color: '#2b1a10', side: THREE.BackSide });   // ters yüzlü dış hat kabuğu
+const OUTLINE = new THREE.MeshBasicMaterial({ color: '#482417', side: THREE.BackSide });   // ters yüzlü dış hat kabuğu
 OUTLINE.userData.outline = true;   // collapse birleşik dış hat ağını da userData.outline ile işaretler
 const OUTLINE_FRONT = new THREE.MeshBasicMaterial({ color: '#2b1a10' });   // düz dış hat çizgisi (kol ağzı halkası)
 const WHITE = new THREE.MeshBasicMaterial({ color: '#ffffff' });
@@ -247,8 +247,24 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
   }
 
   // ---- Atkı: çocuğun rengi ----
+  // Arkadan da görünen düğümlü, çizgili atkı.
+  const stream = new THREE.Group();
+  if(!npc && olcek >= .99) {
+    stream.position.set(.22,.84,-.33);
+    body.add(stream);
+    part(SPS,scarfMat,.12,.11,.10,0,0,-.035,stream);
+    for(let i=0;i<2;i++) {
+      const pivot = new THREE.Group();
+      pivot.rotation.z = i===0 ? .48 : -.4;
+      pivot.rotation.x = i===0 ? .48 : .36;
+      stream.add(pivot);
+      const length = i===0 ? .45 : .34;
+      part(SPM,scarfMat,.085,length*.59,.062,0,-length*.5,-.045,pivot);
+      part(SPS,WHITE,.076,.024,.065,0,-length*.78,-.046,pivot);
+    }
+  }
   const scarf = new THREE.Mesh(SCARF, scarfMat);
-  scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.06, 0.97, 1); scarf.position.set(0, 0.8, 0.01); body.add(scarf);
+  scarf.rotation.x = Math.PI / 2; scarf.scale.set(1.16, 1.14, 1.14); scarf.position.set(0, 0.8, 0.01); body.add(scarf);
   const scarfP = new THREE.Group(); scarfP.position.set(0.2, 0.8, 0.25); scarfP.rotation.x = -0.2; body.add(scarfP);
   const scarfTail = part(SPM, scarfMat, 0.075, 0.19, 0.04, 0, -0.17, 0.075, scarfP);
   if (npc) { scarf.visible = false; scarfTail.visible = false; }
@@ -626,6 +642,9 @@ export function createBear({ kurk = '#a0622d', renk = '#e53935', kostum = null, 
     tailG.position.x = Math.sin(phase) * 0.035 * sm + Math.sin(t * 2.2) * 0.012 * idle;
     scarfP.rotation.x = -0.2 + sm * 0.75 + air * 0.5 + Math.sin(t * 9 + phase) * 0.07 * (sm + air * 0.5) + Math.sin(t * 1.7) * 0.03;
     scarfP.rotation.z = Math.sin(t * 8) * 0.08 * sm;
+    stream.visible = back.children.length === 0;
+    stream.rotation.x = .08 + sm*.66 + air*.36 + Math.sin(t*12)*sm*.14;
+    stream.rotation.z = .20 + Math.sin(t*5)*(.08+.18*sm);
 
     // Göz kırpma: 3-5 sn'de bir (ara sıra çift); inişte göz kısılır
     blinkIn -= dt;

@@ -7,7 +7,7 @@ const SAND_Y = 0.6;   // kum yüzeyi
 const SHELL_Y = 0.62; // kabuk merkezi
 
 const pal = (list) => list.map((h) => new THREE.Color(h));
-const GRASS = pal(['#5cb84a', '#8ee06a']);
+const GRASS = pal(['#75bd58', '#b1e679']);
 const FLOWER = pal(['#ffab96', '#ffda67', '#fff4d5', '#cc9bcd', '#a1bfdc']);
 const BUSH = pal(['#2e7d32', '#8bc34a']);
 const ROCK = pal(['#9a9489', '#b8b0a0', '#7d7a72', '#c9bfa8', '#a39e92']);
@@ -184,8 +184,8 @@ export function decorateIsland(scene, { x, z, r, ground = 1, seed = 1, avoid = [
   }));
 
   // Küçük çiçekler
-  place('cicek', P.flower, spots(Math.round(r * 12 * density), () => disc(0, r * 0.95)).map((p) => {
-    const s = 0.8 + rnd() * 0.4;
+  place('cicek', P.flower, spots(Math.round(r * 20 * density), () => disc(0, r * 0.95)).map((p) => {
+    const s = 0.95 + rnd() * 0.55;
     return { x: p.x, y: ground, z: p.z, sx: s, sy: s, sz: s, c: pick(FLOWER) };
   }));
 

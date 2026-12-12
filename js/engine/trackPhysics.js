@@ -60,6 +60,17 @@ export function stepTrackCar(car, carInput, stats, track, dt) {
     car.yaw -= car.steer * stats.turnRate * dir * factor * dt;
   }
 
+  // Minik sürücüler için viraj desteği: gazı tut, direksiyona dokununca kontrol sende.
+  // Yol üzerindeki bir sonraki örneklere bak; tekrar bırakıldığında ortala.
+  if (carInput.assist && car.speed > .25 && !brake && Math.abs(targetSteer)<.10) {
+    const here = track.projectXZ(car.pos.x,car.pos.z);
+    const count=track.points.length;
+    const ahead=track.points[(Math.floor(here.u*count)+3)%count];
+    const aim=Math.atan2(ahead.x-car.pos.x,ahead.z-car.pos.z);
+    const diff=Math.atan2(Math.sin(aim-car.yaw),Math.cos(aim-car.yaw));
+    car.yaw += diff*(1-Math.exp(-8*dt));
+    car.steer += Math.max(-1,Math.min(1,-diff*1.7))*Math.min(1,dt*10);
+  }
   // Yatay ilerleme
   let fwdX = Math.sin(car.yaw);
   let fwdZ = Math.cos(car.yaw);

@@ -5,6 +5,7 @@ import { toon, collapse } from './bear.js';
 import * as P from './props.js';
 import { createSky } from './sky.js';
 import { createWater } from './water.js';
+import { parkFloor, decorateStreet, skyline, flyingBalloon } from './festival.js';
 import { decorateIsland } from './decor.js';
 
 export const REGIONS = [
@@ -24,22 +25,22 @@ export function buildWorld(scene) {
     camOnly: [],                    // yalnız kamera ışını için engeller (ağaç yaprakları)
     regions: REGIONS, spawn: { x: 0, y: GROUND, z: 7 },
     carSpawn: { x: 3.6, y: GROUND, z: 7.4 },
-    trackGate: { x: 2.8, z: 11.4 },
+    trackGate: { x: 6.25, z: 12.2 },
   };
 
   // --- Gökyüzü, ışık, su ---
-  scene.fog = new THREE.Fog('#bfe6fb', 55, 150);
-  W.sky = createSky(scene, { top: '#3d9be9', horizon: '#bfe6fb' });
-  scene.add(new THREE.HemisphereLight('#ffffff', '#7fb069', 1.6));
+  scene.fog = new THREE.Fog('#fff2d7', 14, 141);
+  W.sky = createSky(scene, { top: '#279ae0', horizon: '#bce7ef' });
+  scene.add(new THREE.HemisphereLight('#fff9ef', '#d7bda9', 1.58));
   // Güneş: ayıyı takip eden gölge haritası (yalnız çevredeki ~25 m gölge çizilir)
-  const sun = new THREE.DirectionalLight('#fff4e0', 1.9);
+  const sun = new THREE.DirectionalLight('#fff1de', 2.05);
   const strong = (navigator.hardwareConcurrency || 4) > 4 && (navigator.deviceMemory || 4) > 3;
   sun.castShadow = true;
-  sun.shadow.mapSize.set(strong ? 2048 : 1024, strong ? 2048 : 1024);
+  sun.shadow.mapSize.set(strong ? 1536 : 768, strong ? 1536 : 768);
   Object.assign(sun.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, near: 1, far: 120 });
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
   scene.add(sun); scene.add(sun.target);
-  const SUN_OFS = new THREE.Vector3(18, 40, 14);
+  const SUN_OFS = new THREE.Vector3(-25, 36, 13);
   W.updateSun = (x, y, z) => { sun.position.set(x + SUN_OFS.x, y + SUN_OFS.y, z + SUN_OFS.z); sun.target.position.set(x, y, z); };
   W.updateSun(0, 0, 0);
 
@@ -131,10 +132,10 @@ export function buildWorld(scene) {
     ];
     return new THREE.LatheGeometry(pts, 20);
   })();
-  const coinMat = toon('#ffd54f', { emissive: '#7a4f00' });
+  const coinMat = new THREE.MeshPhongMaterial({color:'#ffba1b',emissive:'#835000',specular:'#ffefa6',shininess:14});
   W.coinGeo = coinGeo;
   W.coinMat = coinMat;
-  function addCoin(x, y, z) { W.coins.push({ x, y, z, taken: false, base: y }); }
+  function addCoin(x, y, z) { W.coins.push({ x, y, z, taken: false, base: y, origin: {x,y,z} }); }
 
   function addMushroom(x, z, color = '#ff5252', bounce = 16.2) {
     const m = place(P.bouncyMushroom(color), x, GROUND, z);
@@ -256,13 +257,18 @@ export function buildWorld(scene) {
     P.mesh(new THREE.BoxGeometry(1.2, 1.2, 0.05), '#ffd54f', -1.8 + i * 1.2, 2.3, 0.08, board);
     W.photoFrames.push(fr);
   }
-  const heart = P.emojiSprite('👨‍👩‍👧‍👦', 1.1); heart.position.set(0, 4, 0); board.add(heart);
+
   place(board, 0, GROUND, -8.6); addBox(-2.75, GROUND, -8.9, 2.75, GROUND + 3.5, -8.3);
   W.camOnly.push({ type: 'box', min: { x: -2.8, y: GROUND, z: -8.95 }, max: { x: 2.8, y: GROUND + 4.4, z: -8.25 } });
   // Gardırop (kostümler)
   const ward = new THREE.Group();
   P.mesh(new THREE.BoxGeometry(1.4, 2.2, 0.8), '#a1887f', 0, 1.1, 0, ward);
   P.mesh(new THREE.BoxGeometry(0.05, 2, 0.05), '#5d4037', 0, 1.1, 0.41, ward);
+  for (const side of [-1,1]) {
+    P.mesh(new THREE.BoxGeometry(.58,1.95,.045),'#c7895f',side*.34,1.1,.41,ward);
+    P.mesh(new THREE.SphereGeometry(.069,8,5),'#ffd064',side*.105,1.1,.49,ward);
+  }
+  P.mesh(new THREE.BoxGeometry(1.58,.12,.95),'#9b5d40',0,2.22,0,ward);
   const shirt = P.emojiSprite('👕', 0.8); shirt.position.set(0, 2.7, 0); ward.add(shirt);
   place(ward, -3.2, GROUND, -1.4, 0.3); addBox(-4.05, GROUND, -2.0, -2.35, GROUND + 2.3, -0.8);
   W.camOnly.push({ type: 'box', min: { x: -4.1, y: GROUND, z: -2.05 }, max: { x: -2.3, y: GROUND + 3.8, z: -0.75 } });
@@ -274,7 +280,7 @@ export function buildWorld(scene) {
   const tgFlag = P.emojiSprite('🏁', 0.95); tgFlag.position.set(0, 3.3, 0); trackGate.add(tgFlag);
   place(trackGate, W.trackGate.x, GROUND, W.trackGate.z, -0.25);
   // Araba Garajı (park alanı, otomatik kepenk kapılı)
-  const gx = -4.3, gz = 11.2;
+  const gx = -6.35, gz = 11.7;
   const gar = new THREE.Group();
   // Beton zemin ve ön rampa
   P.mesh(new THREE.BoxGeometry(4.6, 0.08, 6.1), '#cfd8dc', 0, 0.04, -0.75, gar);
@@ -340,7 +346,7 @@ export function buildWorld(scene) {
   addSmashCrate('mahalle', 4.5, 1.5, 3);
   addSmashCrate('mahalle', -9.2, 7.5, 3);
   addSmashCrate('mahalle', 9.5, -2.5, 4);
-  W.npcSlots.mahalle = [[-6.5, -1.2], [1.5, -5.5], [-12, 0.5], [12, 4]];
+  W.npcSlots.mahalle = [[-6.5, -1.2], [2.95, -5.7], [-12, 0.5], [12, 4]];
   coinsCircle(0, 1, 5, 10);
   coinsLine(-7.8, 8.5, -12.4, 9.4, 4);
   addCoin(7, GROUND + 1.2 + 0.8, 5); addCoin(8.8, GROUND + 2.4 + 0.8, 6.8);
@@ -485,10 +491,15 @@ export function buildWorld(scene) {
   const coinIM = new THREE.InstancedMesh(coinGeo, coinMat, W.coins.length);
   W.coins.forEach((c, i) => { c.i = i; });
   scene.add(coinIM);
+  // Aynı yıldızı altının iki yüzüne damgala; bütün paralar için tek ek çizim.
+  const stampGeo = starGeo.clone();
+  stampGeo.rotateX(Math.PI/2); stampGeo.scale(.295,.31,.295);
+  const stamp = new THREE.InstancedMesh(stampGeo, new THREE.MeshBasicMaterial({color:'#fff4a5'}), W.coins.length);
+  stamp.frustumCulled=false; stamp.instanceMatrix=coinIM.instanceMatrix; scene.add(stamp);
   const cq = new THREE.Quaternion(), ce = new THREE.Euler(), cs = new THREE.Vector3(), cp = new THREE.Vector3(), cm = new THREE.Matrix4();
   W.updateCoins = (time) => {
     for (const c of W.coins) {
-      ce.set(Math.PI / 2, 0, time * 3 + c.i);
+      ce.set(Math.PI / 2, time * 2.1 + c.i, 0, 'YXZ');
       cq.setFromEuler(ce);
       cs.setScalar(c.taken ? 0 : 1);
       cp.set(c.x, c.y + Math.sin(time * 3.5 + c.i) * 0.08, c.z);
@@ -502,8 +513,10 @@ export function buildWorld(scene) {
   W.camRay = colliders.concat(W.camOnly);
 
   // Hareket etmeyen her şeyi malzemeye göre birleştir: ~1100 nesne → birkaç düzine çizim.
+  decorateStreet(scene,[[h,6,3.5,5,'#b64834'],[h2,4.5,3,4,'#236380']]);
+  skyline(scene);
   const dynamic = new Set([
-    coinIM,
+    coinIM,stamp,
     ...W.stars.map(s => s.mesh), ...W.keys.map(k => k.mesh),
     ...W.chests.map(c => c.mesh), ...W.gates.map(g => g.door.parent), ...W.spinners.map(s => s.obj),
     ...W.flags, ...W.birds.map(b => b.group), ...W.pads.map(p => p.mesh), ...W.photoFrames, boat,
@@ -511,12 +524,13 @@ export function buildWorld(scene) {
     W.garage.door, W.garage.pad,
   ]);
   mergeStatic(scene, dynamic);
+  W.fly = flyingBalloon(scene);
 
   // Su (adalara göre sığ renk ve köpük) ve ada süsleri; birleştirmeden sonra eklenir (InstancedMesh birleşmez)
   W.waterFx = createWater(scene, { size: 500, level: 0, islands: W.islands.map(i => ({ x: i.x, z: i.z, r: i.r })) });
   W.islands.forEach((isl, k) => {
     // Bina, ağaç, taş, köprü gibi her çarpıştırıcının çevresi süssüz kalır; NPC yerleri ve doğuş noktası da
-    const avoid = [];
+    const avoid = parkFloor(scene, isl, k, colliders);
     for (const c of colliders) {
       if (c.island || c.path) continue;
       const cx = c.type === 'cyl' ? c.x : (c.min.x + c.max.x) / 2, cz = c.type === 'cyl' ? c.z : (c.min.z + c.max.z) / 2;
@@ -531,7 +545,7 @@ export function buildWorld(scene) {
       avoid.push({ x: W.garage.x, z: W.garage.z - 0.6, r: 3.4 });
     }
     avoid.push({ x: W.spawn.x, z: W.spawn.z, r: 2 });
-    decorateIsland(scene, { x: isl.x, z: isl.z, r: isl.r, ground: GROUND, seed: k + 1, avoid, density: strong ? 1 : 0.55 });
+    decorateIsland(scene, { x: isl.x, z: isl.z, r: isl.r, ground: GROUND, seed: k + 1, avoid, density: strong ? 0.42 : 0.28 });
   });
 
   // Bölge bulucu
