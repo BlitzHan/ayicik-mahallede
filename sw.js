@@ -1,5 +1,5 @@
 // Çevrimdışı oynamak için: önce ağ, ağ yoksa önbellek. Sürüm değişince eski önbellek silinir.
-const CACHE = 'ayi-sariyer-v3';
+const CACHE = 'ayi-sariyer-v4';
 const FILES = [
   'js/engine/surfaces.js','js/world/iskele.js','js/world/sariyer.js',
   './', 'index.html', 'manifest.webmanifest', 'icerik/icerik.json',

@@ -181,3 +181,11 @@ button{color:var(--murekkep);font-weight:800;touch-action:manipulation}
  #bekle:not([open]){display:none!important}
  #karisim{grid-area:1/2/5/3;margin:0}
 }
+
+/* Yalnız yeni profilde: bir hedef, ses ve mola. Izgara tüm araçları açar. */
+#kesfet{position:absolute;top:var(--hiza);left:calc(var(--sol) + 12px);display:grid;place-items:center;pointer-events:auto;cursor:pointer;width:var(--buton);height:var(--buton);background:var(--kagit);color:var(--murekkep);border:2px solid white;border-radius:50%;box-shadow:0 3px #17595355,0 6px 16px #09334224}
+.ilk-adim :is(#ganimet,#iskele,#klavye,#kazanc,.bolge-adi),.ilk-adim #araclar button:not(#ses-dugme):not(#ev-dugme){display:none}
+.ilk-adim #araclar #ses-dugme{position:relative;inset:auto}
+.ilk-adim #eylem{animation:none}
+.ilk-adim #kisa-yol,.ilk-adim #kisa-yol:hover{left:50%;transform:translateX(-50%)}
+@media(max-width:910px){.ilk-adim #kisa-yol{top:calc(var(--hiza) + var(--buton) + 9px)}}

@@ -78,6 +78,8 @@ def run(page, url):
     alan(data)
 
     # Gerçek düğme ile gidiş/dönüş ve hareketle otomatik takip iptali.
+    assert page.evaluate("__oyun.trailGoal.def.id==='anne' && !__oyun.store.progress().altin")
+    page.locator('#kesfet').click()
     page.locator('#iskele').click()
     page.evaluate('__oyun.step(4.9)')
     assert page.evaluate('__oyun.body.pos.z>25 && __oyun.body.groundCollider?.dock')

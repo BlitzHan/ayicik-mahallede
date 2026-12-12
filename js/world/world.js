@@ -27,7 +27,7 @@ export function buildWorld(scene) {
     mushrooms: [], smashCrates: [],
     camOnly: [],                    // yalnız kamera ışını için engeller (ağaç yaprakları)
     regions: REGIONS, spawn: { x: 0, y: GROUND, z: 7 },
-    carSpawn: { x: 3.6, y: GROUND, z: 7.4 },
+    carSpawn: { x: 4.1, y: GROUND, z: 10.65 },
     trackGate: { x: 6.25, z: 12.2 },
   };
 
@@ -276,9 +276,12 @@ export function buildWorld(scene) {
   }
   P.mesh(new THREE.BoxGeometry(1.58,.12,.95),'#9b5d40',0,2.22,0,ward);
   const shirt = P.emojiSprite('👕', 0.8); shirt.position.set(0, 2.7, 0); ward.add(shirt);
-  place(ward, -3.2, GROUND, -1.4, 0.3); addBox(-4.05, GROUND, -2.0, -2.35, GROUND + 2.3, -0.8);
-  W.camOnly.push({ type: 'box', min: { x: -4.1, y: GROUND, z: -2.05 }, max: { x: -2.3, y: GROUND + 3.8, z: -0.75 } });
-  W.wardrobe = { x: -3.2, z: -1.4 };
+  // Gardırop aile panosunun yanında. Görsel, çarpışma ve eylem noktası aynı merkezde.
+  const wx=-1.6, wz=-6.55;
+  place(ward,wx,GROUND,wz,.2);
+  addBox(wx-.85,GROUND,wz-.6,wx+.85,GROUND+2.3,wz+.6);
+  W.camOnly.push({type:'box',min:{x:wx-.9,y:GROUND,z:wz-.65},max:{x:wx+.9,y:GROUND+3.8,z:wz+.65}});
+  W.wardrobe={x:wx,z:wz};
   // Yarış Pisti Kapısı (damalı tak)
   const trackGate = new THREE.Group();
   for (const s of [-1.15, 1.15]) P.mesh(new THREE.CylinderGeometry(0.12, 0.14, 2.6, 8), '#ffffff', s, 1.3, 0, trackGate);
@@ -344,16 +347,19 @@ export function buildWorld(scene) {
   }
   addStar('mahalle-gizli', 'mahalle', 7, GROUND + 3.6 + 1, 8.6);
   addKeyChest('mahalle', '#e53935', -12.5, GROUND, 9, 4, -3.5);
-  addStone('mahalle', 1, -6, 4);
+  addStone('mahalle', 1, -4.8, -10.5);
   addStone('mahalle', 2, 12, -6);
   addMushroom(-10.5, -2.5, '#ff5252');
   addMushroom(5.5, 2.5, '#ab47bc');
-  addSmashCrate('mahalle', -8.0, 6.2, 4);
+  addSmashCrate('mahalle', -10.7, 6.8, 4);
   addSmashCrate('mahalle', 4.5, 1.5, 3);
   addSmashCrate('mahalle', -9.2, 7.5, 3);
   addSmashCrate('mahalle', 9.5, -2.5, 4);
   W.npcSlots.mahalle = [[-6.5, -1.2], [2.95, -5.7], [-12, 0.5], [12, 4]];
-  coinsCircle(0, 1, 5, 10);
+  // Doğuş noktasının mıknatıs menzili boş. Aynı 10 altın yan yolları işaretliyor.
+  coinsLine(5.45,4.16,9.8,2.48,3);
+  coinsLine(3.2,-9.4,0,-15.5,4);
+  coinsLine(13.3,-1,12,-5,3);
   coinsLine(-7.8, 8.5, -12.4, 9.4, 4);
   addCoin(7, GROUND + 1.2 + 0.8, 5); addCoin(8.8, GROUND + 2.4 + 0.8, 6.8);
 

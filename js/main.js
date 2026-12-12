@@ -33,7 +33,32 @@ const pick = a => a[Math.floor(Math.random() * a.length)];
 // ---------------- Kurulum ----------------
 
 // Aynı yol işaretleri oyuncuyu aile görevine veya iskeleye götürür.
-let pierTarget = null;
+let pierTarget = null, firstGuide = null;
+// Yalnız profil oluşturulduğunda açılır. Başka yöne yürümek de düğme kadar geçerli bir seçim.
+function firstStep(guide=null){
+  firstGuide=guide;
+  document.body.classList.toggle('ilk-adim',!!guide);
+  $('kesfet').hidden=!guide;
+  for(const n of npcs)n.marker.visible=!guide || n===guide;
+  if(!guide)return;
+  camYaw=Math.atan2(body.pos.x-guide.x,body.pos.z-guide.z);
+  body.facing=player.group.rotation.y=camYaw+Math.PI;
+  guide.model.group.rotation.y=camYaw;
+  camPitch=.355;
+  camera.zoom=openingZoom();camera.updateProjectionMatrix();
+  lastManualCam=time;
+}
+function openingZoom(){
+  return camera.aspect<1 ? 1.14 : 1.43;
+}
+function checkFirstStep(){
+  const a=firstGuide, start=W.spawn;
+  const dx=body.pos.x-start.x, dz=body.pos.z-start.z;
+  const vx=a.x-start.x,vz=a.z-start.z;
+  const d=Math.hypot(vx,vz);
+  if (inCar || busy || activeTrack || a.active || Math.abs(dx*vz-dz*vx)>d*2.1 ||
+      dx*vx+dz*vz < -d*1.45 || dx*vx+dz*vz > d*(d+1.8)) firstStep();
+}
 const levels = ['fx-seviye','muzik-seviye','ses-seviye'];
 function startPier(){
   if (paused || busy || inCar || !inGame || activeTrack) return;
@@ -137,6 +162,7 @@ function festivalSetup(){
   paintControls();
   $('kisa-yol').onclick=startWalk;
   $('iskele').onclick=startPier;
+  $('kesfet').onclick=()=>firstStep();
   for(const id of levels) $(id).oninput=()=>sfx.setVolume(...levels.map(k=>Number($(k).value)/100));
   $('destek').onclick=steerHelp;
   $('devam').onclick=resume;
@@ -160,6 +186,7 @@ function resetTrail(){
   $('kisa-yol').hidden=true;
 }
 function goalText(t){
+  if(t===firstGuide)return 'Önce Anne Ayı’yla konuş';
   if(t.pier)return t.home?'Mahalleye dön':'İskeleye git';
   if(t.def)return t.def.ad+(t.active?.done?' · Teslim et':' · Konuş');
   if(t.sprite)return (t.npc.active?.gorev.hedef.ikon||'')+' '+cap(esyaAd(t.npc.active?.gorev))+' topla';
@@ -169,6 +196,13 @@ function goalText(t){
   return cap(regionById(t.region).anahtarAd)+' anahtar';
 }
 function hudTick(dt,inp){
+  if(firstGuide)checkFirstStep();
+  // Kamera, oyun alanını açarken geri sıçramaz.
+  const zoom=firstGuide ? openingZoom() : 1;
+  if(camera.zoom!==zoom){
+    camera.zoom=Math.abs(camera.zoom-zoom)<.002 ? zoom : zoom+(camera.zoom-zoom)*Math.exp(-dt*6.2);
+    camera.updateProjectionMatrix();
+  }
   const mode=activeTrack?'track':inCar?'car':'walk';
   if(oldInput!==mode){
     oldInput=mode;
@@ -200,13 +234,13 @@ function hudTick(dt,inp){
     follow=false;
   }
   if(time>=nextGuide||!goal||goal.taken||goal.open||goal.sprite&&!goal.sprite.parent||goal.def&&goal.active&&!goal.active.done){
-    const t=pierTarget || guideTarget();
+    const t=pierTarget || firstGuide || guideTarget();
     if(t!==goal && follow && goal?.sprite)follow=false;
     goal=t;nextGuide=time+.45;
   }
   const hint=$('kisa-yol');
   hint.hidden=!goal;
-  const nav=trail.navigate(body.pos,goal,carBody.pos,camYaw,dt,follow);
+  const nav=trail.navigate(body.pos,goal,carBody.pos,camYaw,dt,follow,!!firstGuide);
   if(!nav){follow=false;return inp}
   if(nav.reached||!nav.canWalk){
     if(pierTarget){resetTrail();return inp;}
@@ -218,6 +252,12 @@ function hudTick(dt,inp){
   hint.setAttribute('aria-label',follow?'Dur':text+' · Pati izlerini takip et');
   $('rota-yon').style.transform='rotate('+(nav.reached?0:nav.ang)+'rad)';
   $('rota-yon').textContent=nav.reached?'✓':'↑';
+  // Küçük oyuncu ileriye basılı tutsa da konuşma mesafesini kaçırmasın.
+  if(!follow && firstGuide && inp.move.y>0){
+    const d=Math.hypot(body.pos.x-firstGuide.x,body.pos.z-firstGuide.z);
+    const factor=Math.max(.25,Math.min(1,(d-1.55)/2.1));
+    return {...inp,move:{x:inp.move.x,y:inp.move.y*factor}};
+  }
   if(!follow)return inp;
   manualTimer+=dt;
   if(manualTimer>26){resetTrail();return inp}
@@ -343,7 +383,7 @@ function setupFirstRun() {
     const ad = $('ilk-ad').value.trim() || 'Ayıcık';
     const p = store.addProfile({ ad, renk, foto: null });
     store.setActive(p?.id ?? store.profiles().at(-1)?.id);
-    renderProfiles(); startGame();
+    renderProfiles(); startGame(true);
   };
 }
 
@@ -381,7 +421,7 @@ function unlockAll() {
 }
 
 // ---------------- Oyuna giriş ----------------
-async function startGame() {
+async function startGame(fresh=false) {
   unlockAll();
   if (!prof() || inGame || !$('hazirlik').hidden) return;
   $('hazirlik').hidden=false;
@@ -424,6 +464,7 @@ async function startGame() {
   sfx.setEngine(false);
   body = createBody(W.spawn.x, W.spawn.y, W.spawn.z);
   body.facing = Math.PI; player.group.rotation.y = Math.PI;   // kuzeye, kameradan uzağa
+  camera.zoom=1;camera.updateProjectionMatrix();
   camYaw=0; camPitch=.297; camDist=6.55;camGround=null;camPull=6.2;
   resetTrail();
   carriedKey = null;
@@ -434,6 +475,9 @@ async function startGame() {
   coinCombo = 0; lastCoinTime = -10;
   input.reset();
   setupNpcs();
+  const first = fresh===true ? npcs.find(n=>n.def.id==='anne' && npcHasWork(n)) : null;
+  firstStep(first);
+  if (first) store.saveProgress({ogretici:true}); // Pati yolu ilk yürüyüşü gösterir; ikinci bir el/sesli yönlendirme gerekmez.
   applyProgress();
   updateFriends();
   loadPhotos();
@@ -475,6 +519,7 @@ function waitUntil(fn, max) {
 }
 
 function backToTitle() {
+  firstStep();
   if (activeTrack) leaveTrack();
   resetTrail();
   document.querySelectorAll('.bolge-adi,.yildiz-patlama,.ogretici-el').forEach(el=>el.remove());
@@ -585,7 +630,7 @@ function guideInfo(t) {
 let guideKey = '', guideSpoke = -99;
 function updateGuide() {
   if (!guide) guide = makeGuide();
-  const idle = time - lastProgress > 15 && !busy && !talkingNpc && !follow;
+  const idle = !firstGuide && time - lastProgress > 15 && !busy && !talkingNpc && !follow;
   const t = idle ? guideTarget() : null;
   const dx = t ? t.x - body.pos.x : 0, dz = t ? t.z - body.pos.z : 0, d = Math.hypot(dx, dz);
   guide.visible = !!t && d > 3.5;
@@ -1373,6 +1418,7 @@ async function openGarageNow() {
 }
 
 async function interact(it) {
+  if(firstGuide)firstStep();
   endNpcSpeech();
   stopSpeak();
   resetTrail();input.showAction(null); lastProgress = time;
@@ -2002,7 +2048,7 @@ async function boot() {
   festivalSetup();setupFirstRun();
   setupGear();
   renderProfiles();
-  $('oyna').onclick = startGame;
+  $('oyna').onclick = () => startGame();
   $('ev-dugme').onclick = () => pauseGame();
   $('gardrop-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
   $('garaj-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openGarageNow(); });

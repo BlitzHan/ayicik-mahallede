@@ -71,7 +71,7 @@ export function parkFloor(scene, island, index, colliders) {
       shade(u+.15,v,w*1.38+1,h*1.45+.9,'#27483c90');
       shade(u,v,w*1.35+.28,h*1.3+.25,'#193a32a0');
     }
-    for(const [nx,nz] of [[-6.5,-1.2],[2.95,-5.7],[0,-8.6],[-3.2,-1.4],[3.6,7.4]])if(index===0)shade(nx,nz,.94,.72,'#4424176e');
+    for(const [nx,nz] of [[-6.5,-1.2],[2.95,-5.7],[0,-8.6],[-1.6,-6.55],[4.1,10.65]])if(index===0)shade(nx,nz,.94,.72,'#4424176e');
   }
   const map=new THREE.CanvasTexture(c);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
   const geo=new THREE.CircleGeometry(r-.02,40);geo.rotateX(-Math.PI/2);

@@ -67,13 +67,21 @@ export function createTrail(scene,W){
   trail.frustumCulled=false;trail.visible=false;scene.add(trail);
   const o=new THREE.Object3D();
   let grid, stamp='', dest=null,prev={x:0,z:0},points=[],age=.8;
-  function navigate(p,target,car,yaw,dt,follow){
+  function navigate(p,target,car,yaw,dt,follow,straight=false){
     trail.visible=false; age+=dt;
     if(!target)return null;
     const key=W.gates.map(g=>+g.open).join('')+':'+W.smashCrates.filter(c=>c.broken).length;
     if(!grid||key!==stamp){grid=makeGrid(W);stamp=key;dest=null}
     if(target!==dest || d2(p.x,p.z,prev.x,prev.z)>3 || (age>.6 && follow)){
-      points=solve(grid,p,target,car);dest=target;prev={...p};age=0;
+      if(straight){
+        // Açık başlangıç koridorunda ızgara basamakları yerine düz pati izi.
+        const count=Math.ceil(Math.hypot(target.x-p.x,target.z-p.z)/.6);
+        points=Array.from({length:count},(_,i)=>{
+          const t=(i+1)/count;
+          return {x:p.x+t*(target.x-p.x),z:p.z+t*(target.z-p.z)};
+        });
+      }else points=solve(grid,p,target,car);
+      dest=target;prev={...p};age=0;
     }
     while(points.length && d2(p.x,p.z,points[0].x,points[0].z)<.25)points.shift();
     const dist=Math.hypot(p.x-target.x,p.z-target.z);
