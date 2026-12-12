@@ -112,10 +112,22 @@ export function createInput() {
     steerArea.addEventListener('lostpointercapture', steerEnd);
   }
 
+  // Her düğmeyi basan parmak bırakır. Başka bir parmağın kalkması gazı kesmez.
+  const presses = new Map();
   function bindButton(btn, onDown, onUp) {
     if (!btn) return;
-    btn.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); btn.setPointerCapture(e.pointerId); btn.classList.add('basili'); onDown(); });
-    const up = () => { btn.classList.remove('basili'); onUp?.(); };
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (presses.has(btn)) return;
+      btn.setPointerCapture(e.pointerId);
+      presses.set(btn,e.pointerId);
+      btn.classList.add('basili'); onDown();
+    });
+    const up = e => {
+      if (presses.get(btn) !== e.pointerId) return;
+      presses.delete(btn);
+      btn.classList.remove('basili'); onUp?.();
+    };
     btn.addEventListener('pointerup', up);
     btn.addEventListener('pointercancel', up);
     btn.addEventListener('lostpointercapture', up);
@@ -182,6 +194,15 @@ export function createInput() {
     keys.delete(e.code);
     if (e.code === 'Space') state.jumpHeld = false;
   });
+  // Adres çubuğunun gizlenmesi sürüşü kesmesin. Gerçek dönüşte eski
+  // koordinatlara ait tüm dokunuşları bırak; konum ve kamera oyuna ait.
+  let yatay = innerWidth > innerHeight;
+  addEventListener('resize', () => {
+    const yeni = innerWidth > innerHeight;
+    if (yeni !== yatay && matchMedia('(pointer:coarse)').matches) reset();
+    yatay = yeni;
+  });
+  screen.orientation?.addEventListener('change', reset);
   addEventListener('blur', reset);
   document.addEventListener('visibilitychange',()=>{ if(document.hidden)reset() });
 
@@ -233,6 +254,10 @@ export function createInput() {
   }
 
   function reset() {
+    for (const [target,id] of [...presses, [area,joyId], [steerArea,steerId], [canvas,camId]]) {
+      if (id !== null && target?.hasPointerCapture(id)) target.releasePointerCapture(id);
+    }
+    presses.clear();
     state.move.x = state.move.y = 0; state.jumpHeld = false;
     joyId = null; setKnob(0, 0); joy.classList.remove('aktif');
     joy.style.left = ''; joy.style.top = '';

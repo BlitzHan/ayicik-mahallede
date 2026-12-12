@@ -49,7 +49,7 @@ function firstStep(guide=null){
   lastManualCam=time;
 }
 function openingZoom(){
-  return camera.aspect<1 ? 1.14 : 1.43;
+  return camera.aspect<1 ? 1.14 : yatayTelefon.matches ? 1.31 : 1.43;
 }
 function checkFirstStep(){
   const a=firstGuide, start=W.spawn;
@@ -294,12 +294,20 @@ const castShadows = obj => obj.traverse(o => { if (o.isMesh && !o.userData.outli
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 220);
 
+// Yalnız kadrajı güncelle: yön, karakter ve süren görev yerinde kalır.
+const yatayTelefon = matchMedia('(pointer:coarse) and (orientation:landscape) and (max-height:540px)');
+let viewW=0, viewH=0;
 function resize() {
   const w = innerWidth, h = innerHeight;
+  if (!w || !h || (w === viewW && h === viewH)) return;
+  viewW=w; viewH=h;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
-  camera.fov = w < h ? 69 : 56;            // dik ekranda daha geniş görüş
+  camera.fov = w < h ? 69 : yatayTelefon.matches ? 60 : 56;
+  if (firstGuide) camera.zoom = openingZoom();
   camera.updateProjectionMatrix();
+  // Mola sırasında oyun döngüsü çizmez; boyutu değişen tuvali boş bırakma.
+  if (paused) renderer.render(activeTrack?.scene || scene, camera);
 }
 addEventListener('resize', resize); resize();
 // Telefon döndürme, adres çubuğu ve tam ekran geçişlerinde de boyutu yakala
@@ -2050,9 +2058,11 @@ async function boot() {
   renderProfiles();
   $('oyna').onclick = () => startGame();
   $('ev-dugme').onclick = () => pauseGame();
-  $('gardrop-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
-  $('garaj-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openGarageNow(); });
-  $('pist-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); openTrackPickerNow(); });
+  // Menü, parmak kalkınca açılsın: kısa ekranda aynı dokunuş alttaki
+  // yeni pencerenin kapat düğmesine ya da bir pist kartına geçmesin.
+  $('gardrop-dugme')?.addEventListener('click', e => { e.preventDefault(); unlockAll(); openWardrobeNow(); });
+  $('garaj-dugme')?.addEventListener('click', e => { e.preventDefault(); unlockAll(); openGarageNow(); });
+  $('pist-dugme')?.addEventListener('click', e => { e.preventDefault(); unlockAll(); openTrackPickerNow(); });
   $('mahalle-dugme')?.addEventListener('pointerdown', e => { e.preventDefault(); unlockAll(); leaveTrack(); });
   $('ses-dugme')?.addEventListener('pointerdown', e => {
     e.preventDefault();

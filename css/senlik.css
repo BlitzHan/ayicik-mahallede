@@ -189,3 +189,90 @@ button{color:var(--murekkep);font-weight:800;touch-action:manipulation}
 .ilk-adim #eylem{animation:none}
 .ilk-adim #kisa-yol,.ilk-adim #kisa-yol:hover{left:50%;transform:translateX(-50%)}
 @media(max-width:910px){.ilk-adim #kisa-yol{top:calc(var(--hiza) + var(--buton) + 9px)}}
+
+/* Yatay telefon: oyunun ortası yola, iki alt köşe başparmaklara ait. */
+@media (pointer:coarse) and (orientation:landscape) and (max-height:540px) {
+  :root {
+    --hiza:calc(var(--ust) + 7px);
+    --buton:clamp(40px,11vh,44px);
+    --kenar:clamp(14px,3vw,32px);
+    --sag-el:calc(var(--sag) + var(--kenar));
+    --sol-el:calc(var(--sol) + var(--kenar));
+    --taban:calc(var(--alt) + clamp(13px,5vh,26px));
+    --yon:clamp(94px,27vh,120px);
+    --atla:clamp(64px,19vh,83px);
+    --pedal:clamp(58px,17vh,76px);
+    --gaz-boy:clamp(68px,23vh,102px);
+    --yan-tus:clamp(44px,13vh,56px);
+    --orta:calc(50% + (var(--sol) - var(--sag)) / 2);
+  }
+  /* Mola aynı köşede kalır; altı araç olsa da hedefin üstüne taşmaz. */
+  #araclar {
+    right:calc(var(--sag) + 10px); width:calc(3 * var(--buton) + 10px);
+    flex-wrap:wrap-reverse; justify-content:flex-end; gap:5px;
+  }
+  #araclar :is(#ses-dugme,#yardim-dugme,#mahalle-dugme){position:relative;inset:auto}
+  #ganimet{left:calc(var(--sol) + 10px);gap:5px}
+  #ganimet .sayac{font-size:15px;min-width:44px;height:36px;gap:3px;padding:0 6px}
+  #ganimet .ikon,#ganimet .altin-svg{width:20px;height:20px}
+  #iskele,#surus,#tur-sayac,#gorev-sayac{
+    left:calc(var(--sol) + 10px);top:calc(var(--hiza) + 43px);
+    font-size:14px;max-width:31vw;padding:5px 8px;
+  }
+  #kazanc{top:calc(var(--hiza) + 88px);font-size:18px}
+  #kisa-yol,#kisa-yol:hover,.ilk-adim #kisa-yol,.ilk-adim #kisa-yol:hover,#pist-hud{
+    top:var(--hiza);left:var(--orta);transform:translateX(-50%);min-height:var(--buton);
+    max-width:calc(100% - var(--sol) - var(--sag) - 314px);padding:3px 8px;font-size:14px;gap:6px;
+  }
+  .ilk-adim #kisa-yol,.ilk-adim #kisa-yol:hover{max-width:calc(100% - var(--sol) - var(--sag) - 218px)}
+  #rota-metin{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  #kisa-yol .ikon,#rota-yon{flex:none;width:22px;height:22px;font-size:18px}
+  #serit{width:42px;height:8px}
+  #destek{padding:6px 8px;font-size:13px;min-height:32px}
+  .bolge-adi{display:none}
+
+  #kontroller button,#joystick-alan,#direksiyon-alan{touch-action:none;user-select:none}
+  #joystick-alan,#direksiyon-alan{top:36%;width:40%}
+  #joystick{
+    width:var(--yon);height:var(--yon);margin:calc(var(--yon) / -2);
+    left:calc(var(--sol-el) + var(--yon) / 2);top:calc(100% - var(--taban) - var(--yon) / 2);
+  }
+  #joystick-top{width:46px;height:46px;margin:-23px}
+  #ziplama{right:var(--sag-el);bottom:var(--taban);width:var(--atla);height:var(--atla)}
+  #dash-dugme{
+    right:calc(var(--sag-el) + var(--atla) + 14px);bottom:var(--taban);
+    width:calc(.84 * var(--atla));height:calc(.84 * var(--atla));
+  }
+  #eylem,body.arabada #eylem{
+    inset:auto var(--sag-el) calc(var(--taban) + var(--atla) + 15px) auto;
+    translate:none;animation:none;min-height:46px;max-width:160px;gap:6px;padding:4px 12px;
+  }
+  #direksiyon{
+    left:var(--sol-el);bottom:var(--taban);
+    width:calc(var(--yon) + 12px);height:calc(var(--yon) + 12px);
+  }
+  #araba-in,#korna,#araba-boost{width:var(--yan-tus);height:var(--yan-tus);font-size:24px}
+  #araba-in{left:var(--sol-el);bottom:calc(var(--taban) + var(--yon) + 21px)}
+  #gaz,#fren{width:var(--pedal);bottom:var(--taban);gap:3px;padding:7px 10px;border-radius:20px}
+  #gaz{right:var(--sag-el);height:var(--gaz-boy)}
+  #fren{right:calc(var(--sag-el) + var(--pedal) + 13px);height:calc(var(--gaz-boy) - 14px)}
+  #araba-boost,#korna{bottom:calc(var(--taban) + var(--gaz-boy) + 12px)}
+  #araba-boost{right:calc(var(--sag-el) + (var(--pedal) - var(--yan-tus)) / 2)}
+  #korna{right:calc(var(--sag-el) + (3 * var(--pedal) - var(--yan-tus)) / 2 + 13px)}
+  body.arabada #eylem{bottom:calc(var(--taban) + var(--gaz-boy) + var(--yan-tus) + 24px)}
+
+  #altyazi{
+    left:var(--orta);bottom:calc(var(--alt) + 9px);width:max-content;
+    max-width:min(44vw,calc(100vw - var(--sol) - var(--sag) - 362px));
+    padding:6px 10px;font-size:13px;line-height:1.27;text-wrap:pretty;
+  }
+  body:not(.durdu,.bm-acik):not(:has(#overlay:not(:empty))):has(#eylem:not([hidden])) #altyazi.acik{display:block}
+  @media (max-width:610px) {
+    #pist-hud{font-size:12px;gap:4px;padding-inline:5px}
+    #destek{font-size:12px;padding-inline:5px}
+    #serit{width:25px}
+  }
+  @media (max-height:340px) {
+    body.arabada #eylem{inset:var(--hiza) auto auto var(--orta);translate:-50% 0}
+  }
+}
